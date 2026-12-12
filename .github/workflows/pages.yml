@@ -1,12 +1,13 @@
 # Publishes the site on GitHub Pages:
 #   main -> https://psymon3.github.io/qr-code-file-transfer/
 #   dev  -> https://psymon3.github.io/qr-code-file-transfer/dev/
+#   dev-full-html -> https://psymon3.github.io/qr-code-file-transfer/dev-full-html/
 # Requires Settings > Pages > Source = "GitHub Actions".
 name: Deploy Pages (main + dev)
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main, dev, dev-full-html]
   workflow_dispatch:
 
 permissions:
@@ -14,9 +15,9 @@ permissions:
 
 jobs:
   # The github-pages environment only accepts deployments from main, so a push
-  # to dev re-runs this workflow on main, which rebuilds both versions.
+  # to dev (or dev-full-html) re-runs this workflow on main, which rebuilds every version.
   trigger-from-dev:
-    if: github.ref == 'refs/heads/dev'
+    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/dev-full-html'
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -39,6 +40,7 @@ jobs:
           if git clone --depth 1 --branch dev "$url" src-dev; then
             echo "outcome=success" >> "$GITHUB_OUTPUT"
           fi
+          git clone --depth 1 --branch dev-full-html "$url" src-dev-full-html || true
 
       - name: Assemble site
         run: |
@@ -47,6 +49,10 @@ jobs:
           if [ -d src-dev ] && [ "${{ steps.dev.outputs.outcome }}" = "success" ]; then
             mkdir -p _site/dev
             rsync -a --exclude .git --exclude .github src-dev/ _site/dev/
+          fi
+          if [ -d src-dev-full-html ]; then
+            mkdir -p _site/dev-full-html
+            rsync -a --exclude .git --exclude .github src-dev-full-html/ _site/dev-full-html/
           fi
           touch _site/.nojekyll
           find _site -maxdepth 2 -type f | sort
