@@ -1,4 +1,4 @@
-# ConvertTo-QRCodes.ps1: file → series of QR codes
+# file-to-qr-codes.ps1: file → series of QR codes
 
 The script always asks for a password and always encrypts the file (see "Encryption").
 
@@ -8,13 +8,13 @@ The script always asks for a password and always encrypts the file (see "Encrypt
 
 ```powershell
 # Asks for the password, then produces PNG + animated GIF + HTML slideshow in .\QR_Output\<name>_<ID>\
-.\ConvertTo-QRCodes.ps1 -Path .\secret.txt
+.\file-to-qr-codes.ps1 -Path .\secret.txt
 
 # Less dense QR codes (easier to read), more error correction, HTML only
-.\ConvertTo-QRCodes.ps1 -Path C:\temp\photo.jpg -ChunkSize 300 -ErrorCorrection Q -Format Html
+.\file-to-qr-codes.ps1 -Path C:\temp\photo.jpg -ChunkSize 300 -ErrorCorrection Q -Format Html
 ```
 
-If running scripts is blocked: `powershell -ExecutionPolicy Bypass -File .\ConvertTo-QRCodes.ps1 -Path .\secret.txt`
+If running scripts is blocked: `powershell -ExecutionPolicy Bypass -File .\file-to-qr-codes.ps1 -Path .\secret.txt`
 
 | Parameter | Default | Role |
 |---|---|---|
@@ -132,7 +132,7 @@ Decoded `DATA` = UTF-8 JSON, for example:
 
 Packet `i` contains bytes `[(i-1)*chunk, i*chunk)` of the payload. The last one may be shorter.
 
-## Reconstruction page: `Reconstruction.html`
+## Reconstruction page: `qr-codes-to-file.html`
 
 It is a standalone, single-file HTML page, with no library and no network access.
 
