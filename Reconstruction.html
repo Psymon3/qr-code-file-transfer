@@ -1029,9 +1029,11 @@ var ZipAes = (function () {
         res.innerHTML = '<b>&#9888; Fichier reconstruit, mais la vérification (taille / SHA-256) échoue.</b><div class="actions">' + downloadLink(r.data, name, 'Télécharger quand même', false) + '</div>';
       } else if (m.container === 'zip-aes256' || ZipAes.isEncrypted(r.data)) {
         res.className = 'ok';
-        res.innerHTML = '<b>&#10004; Archive chiffrée reçue et vérifiée</b><div class="actions">' + downloadLink(r.data, name, 'Télécharger ' + name, false) + '</div>' +
-          '<div class="sub">Ou déchiffrer ici :<div class="actions"><input id="pw" type="password" placeholder="Mot de passe" autocomplete="off">' +
-          '<button id="decrypt" class="btn primary">Déchiffrer</button></div><div id="dec-out"></div></div>';
+        res.innerHTML = '<b>&#10004; Archive chiffrée reçue et vérifiée</b>' +
+          '<div class="sub">Entrez le mot de passe pour récupérer directement le fichier :<div class="actions"><input id="pw" type="password" placeholder="Mot de passe" autocomplete="off">' +
+          '<button id="decrypt" class="btn primary">Déchiffrer</button></div><div id="dec-out"></div></div>' +
+          '<div class="sub">Ou garder l\'archive chiffrée telle quelle :<div class="actions">' + downloadLink(r.data, name, 'Télécharger ' + name, false) + '</div>' +
+          'Elle s\'ouvre avec 7-Zip, WinRAR, PeaZip ou ZArchiver. L\'Explorateur de Windows ne sait pas ouvrir les ZIP chiffrés en AES et affiche alors une erreur trompeuse.</div>';
         $('decrypt').onclick = function () { decrypt(r.data); };
         $('pw').onkeydown = function (e) { if (e.key === 'Enter') decrypt(r.data); };
       } else {
