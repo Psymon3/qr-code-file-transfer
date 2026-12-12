@@ -29,25 +29,22 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout main
-        uses: actions/checkout@v4
-        with:
-          ref: main
-          path: src-main
-
-      - name: Checkout dev
+      # The repository uses SHA-256 object IDs, which actions/checkout cannot
+      # fetch ("mismatched algorithms"), so clone with plain git instead.
+      - name: Clone main and dev
         id: dev
-        continue-on-error: true
-        uses: actions/checkout@v4
-        with:
-          ref: dev
-          path: src-dev
+        run: |
+          url="https://github.com/$GITHUB_REPOSITORY.git"
+          git clone --depth 1 --branch main "$url" src-main
+          if git clone --depth 1 --branch dev "$url" src-dev; then
+            echo "outcome=success" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Assemble site
         run: |
           mkdir -p _site
           rsync -a --exclude .git --exclude .github src-main/ _site/
-          if [ -d src-dev ] && [ "${{ steps.dev.outcome }}" = "success" ]; then
+          if [ -d src-dev ] && [ "${{ steps.dev.outputs.outcome }}" = "success" ]; then
             mkdir -p _site/dev
             rsync -a --exclude .git --exclude .github src-dev/ _site/dev/
           fi
