@@ -81,7 +81,7 @@ The page contains no data and sends nothing over the network: everything happens
 | `-OutputDirectory` | `QR_Output\<name>_<ID>` | Output folder |
 | `-OutputName` | `archive-<name>.zip` | Name of the transferred archive, e.g. `perso-myarchive.zip` |
 | `-Encryption` | Zip | `Gcm` for the stronger AES-256-GCM mode (see Security) |
-| `-QrPerScreen` | 1 | QR codes per screen in the slideshow: 1, 2 or 4 |
+| `-QrPerScreen` | 1 | QR codes per screen in the slideshow and per GIF frame: 1, 2 or 4 |
 
 The full list is in [FORMAT.md](FORMAT.md). Rule of thumb: about 2 QR codes per KB with the default settings.
 

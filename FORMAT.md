@@ -32,7 +32,7 @@ If running scripts is blocked: `powershell -ExecutionPolicy Bypass -File .\Conve
 | `-Encryption` | Zip | `Zip` (AES-256 ZIP, opens with 7-Zip) or `Gcm` (AES-256-GCM, stronger, decrypted by the reconstruction page only) |
 | `-KdfIterations` | 600000 | PBKDF2-SHA256 iterations for `-Encryption Gcm` |
 | `-OutputName` | `archive-<name>.zip` | Name of the transferred archive, e.g. `perso-myarchive.zip` (it still contains `secret.txt`) |
-| `-QrPerScreen` | 1 | QR codes shown at the same time in the HTML slideshow: 1, 2 or 4 |
+| `-QrPerScreen` | 1 | QR codes shown at the same time in the HTML slideshow and in each GIF frame: 1, 2 or 4 |
 
 ## Encryption (always on)
 
@@ -83,7 +83,7 @@ The manifest has `"container":"aes256-gcm"` and `name` = `archive-<name>.qrfe` (
 ### What is produced
 
 - `packet_0000.png`, `packet_0001.png`, …: one QR code per packet.
-- `<name>.gif`: animated GIF that loops over all packets.
+- `<name>.gif`: animated GIF that loops over all packets (2 or 4 per frame, in a grid, with `-QrPerScreen`).
 - `<name>.html`: standalone slideshow, recommended for the transfer. You can show 1, 2 or 4 QR codes at a time ("Per screen"), set the delay, pause (Space), go forward or back (arrows), switch to full screen (F), and replay only some packets (e.g. `0,3,7-9`) to fill in the missing ones. With 2 or 4 per screen, each QR code is smaller: use `-ChunkSize 250` or so to keep them readable.
 - `packets.txt`: the exact text of each QR code, one per line. Handy for developing the reconstruction app without scanning.
 - `manifest.json`: the manifest in clear text.

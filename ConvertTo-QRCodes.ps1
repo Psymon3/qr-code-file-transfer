@@ -75,8 +75,8 @@
     own headers, as with any encrypted ZIP).
 
 .PARAMETER QrPerScreen
-    Number of QR codes shown at the same time in the HTML slideshow (1, 2 or 4, default 1).
-    Can also be changed in the slideshow itself. With 2 or 4, use a smaller -ChunkSize
+    Number of QR codes shown at the same time in the HTML slideshow and in each frame of the
+    animated GIF (1, 2 or 4, default 1). Can also be changed in the HTML slideshow itself. With 2 or 4, use a smaller -ChunkSize
     (e.g. 250) so that each QR code stays readable from a distance.
 
 .EXAMPLE
@@ -719,9 +719,11 @@ function ConvertTo-QrPng([byte[]]$M, [int]$N, [int]$Scale, [int]$Border) {
 #  Animated GIF writer (LZW implemented here)
 # =====================================================================================
 
-function Get-GifLzwData([byte[]]$M, [int]$N, [int]$Scale, [int]$Border) {
-    $modules = $N + 2 * $Border
-    $dim = $modules * $Scale
+# $N = width of the matrix in modules, $Rows = its height (default: square).
+function Get-GifLzwData([byte[]]$M, [int]$N, [int]$Scale, [int]$Border, [int]$Rows = 0) {
+    if ($Rows -le 0) { $Rows = $N }
+    $dim = ($N + 2 * $Border) * $Scale
+    $modules = $Rows + 2 * $Border
     $out = New-Object System.IO.MemoryStream
     $dict = New-Object 'int[]' 16384
     $codeSize = 3; $next = 6
@@ -732,7 +734,7 @@ function Get-GifLzwData([byte[]]$M, [int]$N, [int]$Scale, [int]$Border) {
     for ($my = 0; $my -lt $modules; $my++) {
         [Array]::Clear($rowPix, 0, $dim)
         $y = $my - $Border
-        if ($y -ge 0 -and $y -lt $N) {
+        if ($y -ge 0 -and $y -lt $Rows) {
             $r = $y * $N
             for ($x = 0; $x -lt $N; $x++) {
                 if ($M[$r + $x] -eq 49) {
@@ -772,14 +774,44 @@ function Get-GifLzwData([byte[]]$M, [int]$N, [int]$Scale, [int]$Border) {
     return ,$out.ToArray()
 }
 
-function Write-QrGif([string]$FilePath, $Matrices, [int]$N, [int]$Scale, [int]$Border, [int]$DelayMs) {
-    $dim = ($N + 2 * $Border) * $Scale
+# Puts $PerScreen QR codes side by side in one matrix (2 = 2x1, 4 = 2x2), each with its own white margin,
+# like the HTML slideshow. Returns a list of @{ M; W; H } (module values 48 = light, 49 = dark).
+function Join-QrMatrices($Matrices, [int]$N, [int]$Border, [int]$PerScreen) {
+    $cols = [Math]::Min(2, $PerScreen); $rows = [int][Math]::Ceiling($PerScreen / $cols)
+    $cell = $N + 2 * $Border
+    $w = $cols * $cell - 2 * $Border; $h = $rows * $cell - 2 * $Border   # the outer margin is added by the GIF writer
+    $out = New-Object System.Collections.Generic.List[object]
+    $count = $Matrices.Count
+    $frames = [int][Math]::Ceiling($count / $PerScreen)
+    for ($f = 0; $f -lt $frames; $f++) {
+        $big = New-Object 'byte[]' ($w * $h)
+        for ($i = 0; $i -lt $big.Length; $i++) { $big[$i] = 48 }
+        for ($j = 0; $j -lt $PerScreen; $j++) {
+            $q = $f * $PerScreen + $j
+            if ($q -ge $count) { if ($count -le $PerScreen) { break }; $q = $q % $count }   # last frame: wrap around, as in the HTML
+            $m = $Matrices[$q]
+            $x0 = ($j % $cols) * $cell; $y0 = [int][Math]::Floor($j / $cols) * $cell
+            for ($y = 0; $y -lt $N; $y++) { [Array]::Copy($m, $y * $N, $big, ($y0 + $y) * $w + $x0, $N) }
+        }
+        $out.Add(@{ M = $big; W = $w; H = $h })
+    }
+    return ,$out
+}
+
+function Write-QrGif([string]$FilePath, $Matrices, [int]$N, [int]$Scale, [int]$Border, [int]$DelayMs, [int]$PerScreen = 1) {
+    $gw = $N; $gh = $N
+    if ($PerScreen -gt 1 -and $Matrices.Count -gt 1) {
+        $Matrices = Join-QrMatrices $Matrices $N $Border $PerScreen
+        $gw = $Matrices[0].W; $gh = $Matrices[0].H
+    }
+    $dim = ($gw + 2 * $Border) * $Scale
+    $dimH = ($gh + 2 * $Border) * $Scale
     $delayCs = [Math]::Max(2, [int][Math]::Round($DelayMs / 10))
     $fs = [System.IO.File]::Create($FilePath)
     try {
         $hdr = [System.Text.Encoding]::ASCII.GetBytes('GIF89a')
         $fs.Write($hdr, 0, 6)
-        Write-UInt16LE $fs $dim; Write-UInt16LE $fs $dim
+        Write-UInt16LE $fs $dim; Write-UInt16LE $fs $dimH
         $fs.WriteByte(0x80); $fs.WriteByte(0); $fs.WriteByte(0)      # global palette of 2 colors
         $pal = [byte[]](255, 255, 255, 0, 0, 0)                      # 0 = white, 1 = black
         $fs.Write($pal, 0, 6)
@@ -794,10 +826,11 @@ function Write-QrGif([string]$FilePath, $Matrices, [int]$N, [int]$Scale, [int]$B
             $fs.WriteByte(0); $fs.WriteByte(0)
             $fs.WriteByte(0x2C)
             Write-UInt16LE $fs 0; Write-UInt16LE $fs 0
-            Write-UInt16LE $fs $dim; Write-UInt16LE $fs $dim
+            Write-UInt16LE $fs $dim; Write-UInt16LE $fs $dimH
             $fs.WriteByte(0)
             $fs.WriteByte(2)                                          # minimum LZW code size
-            $lzw = Get-GifLzwData $m $N $Scale $Border
+            if ($m -is [hashtable]) { $lzw = Get-GifLzwData $m.M $gw $Scale $Border $gh }
+            else { $lzw = Get-GifLzwData $m $N $Scale $Border }
             $o = 0
             while ($o -lt $lzw.Length) {
                 $len = [Math]::Min(255, $lzw.Length - $o)
@@ -1345,7 +1378,7 @@ if ($wantHtml) {
 }
 if ($wantGif) {
     $gifPath = Join-Path $OutputDirectory "$outBase.gif"
-    Write-QrGif $gifPath $matrices $n $GifModuleSize $Border $FrameDelayMs
+    Write-QrGif $gifPath $matrices $n $GifModuleSize $Border $FrameDelayMs $QrPerScreen
 }
 
 $swTotal.Stop()
