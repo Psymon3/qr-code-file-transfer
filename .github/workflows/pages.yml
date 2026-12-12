@@ -1,0 +1,76 @@
+# Publishes the site on GitHub Pages:
+#   main -> https://psymon3.github.io/qr-code-file-transfer/
+#   dev  -> https://psymon3.github.io/qr-code-file-transfer/dev/
+# Requires Settings > Pages > Source = "GitHub Actions".
+name: Deploy Pages (main + dev)
+
+on:
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The github-pages environment only accepts deployments from main, so a push
+  # to dev re-runs this workflow on main, which rebuilds both versions.
+  trigger-from-dev:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run pages.yml --ref main --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: src-main
+
+      - name: Checkout dev
+        id: dev
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          ref: dev
+          path: src-dev
+
+      - name: Assemble site
+        run: |
+          mkdir -p _site
+          rsync -a --exclude .git --exclude .github src-main/ _site/
+          if [ -d src-dev ] && [ "${{ steps.dev.outcome }}" = "success" ]; then
+            mkdir -p _site/dev
+            rsync -a --exclude .git --exclude .github src-dev/ _site/dev/
+          fi
+          touch _site/.nojekyll
+          find _site -maxdepth 2 -type f | sort
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
