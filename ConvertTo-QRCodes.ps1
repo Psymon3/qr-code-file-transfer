@@ -1,65 +1,65 @@
 ﻿<#
 .SYNOPSIS
-    Convertit n'importe quel fichier en une série de QR codes (PNG, GIF animé, diaporama HTML).
+    Converts any file into a series of QR codes (PNG, animated GIF, HTML slideshow).
 
 .DESCRIPTION
-    Un mot de passe est toujours demandé : le fichier est placé dans une archive ZIP chiffrée en
-    AES-256 (format WinZip AE-2, ouvrable avec 7-Zip, WinRAR, ZArchiver...), construite en mémoire.
-    Le fichier n'est donc jamais écrit en clair, et les QR ne contiennent que des données chiffrées.
-    L'archive est ensuite découpée en paquets, et chaque paquet est encodé dans un QR code.
-    Chaque QR porte un en-tête lisible :
+    A password is always requested: the file is placed in a ZIP archive encrypted with
+    AES-256 (WinZip AE-2 format, opens with 7-Zip, WinRAR, ZArchiver...), built in memory.
+    The file is therefore never written in clear text, and the QR codes only contain encrypted data.
+    The archive is then split into packets, and each packet is encoded in a QR code.
+    Each QR code carries a readable header:
 
-        QRF1:<ID>:<INDEX>:<TOTAL>:<CRC32>:<DONNEES_BASE45>
+        QRF1:<ID>:<INDEX>:<TOTAL>:<CRC32>:<BASE45_DATA>
 
-    - Le paquet 0 est le manifeste (nom, taille et SHA-256 de l'archive chiffrée).
-    - Les paquets 1..TOTAL-1 sont les morceaux de données, dans l'ordre.
-    Les paquets peuvent être lus dans n'importe quel ordre : il suffit de tous les avoir.
-    Le format complet est décrit dans FORMAT.md.
+    - Packet 0 is the manifest (name, size and SHA-256 of the encrypted archive).
+    - Packets 1..TOTAL-1 are the data chunks, in order.
+    Packets can be read in any order: you only need to have all of them.
+    The full format is described in FORMAT.md.
 
-    100 % PowerShell / .NET intégré : aucun module, aucune DLL, aucun appel réseau.
-    L'encodeur QR (Reed-Solomon, placement, masques, versions 1 à 40), l'écriture PNG et
-    l'écriture GIF animé (LZW) sont implémentés dans ce script.
-    Compatible Windows PowerShell 5.1 et PowerShell 7+.
+    100 % PowerShell / built-in .NET: no module, no DLL, no network call.
+    The QR encoder (Reed-Solomon, placement, masks, versions 1 to 40), the PNG writer and
+    the animated GIF writer (LZW) are implemented in this script.
+    Compatible with Windows PowerShell 5.1 and PowerShell 7+.
 
 .PARAMETER Path
-    Fichier à convertir.
+    File to convert.
 
 .PARAMETER OutputDirectory
-    Dossier de sortie. Par défaut : <dossier du script>\QR_Output\<nom du fichier>_<ID>.
+    Output folder. Default: <script folder>\QR_Output\<file name>_<ID>.
 
 .PARAMETER ChunkSize
-    Nombre d'octets de données par QR code (défaut 500). Plus petit = QR moins denses,
-    plus faciles à lire à l'écran, mais plus nombreux.
+    Number of data bytes per QR code (default 500). Smaller = less dense QR codes,
+    easier to read on screen, but more of them.
 
 .PARAMETER ErrorCorrection
-    Niveau de correction d'erreur QR : L (7 %), M (15 %, défaut), Q (25 %), H (30 %).
+    QR error correction level: L (7 %), M (15 %, default), Q (25 %), H (30 %).
 
 .PARAMETER Version
-    Force la version QR (1 à 40). 0 (défaut) = la plus petite version qui convient.
-    Tous les QR d'une même série ont la même version.
+    Forces the QR version (1 to 40). 0 (default) = the smallest version that fits.
+    All QR codes in a series have the same version.
 
 .PARAMETER ModuleSize
-    Taille d'un module (carré noir/blanc) en pixels pour les PNG et le HTML (défaut 8).
+    Size of a module (black/white square) in pixels for the PNGs and the HTML (default 8).
 
 .PARAMETER GifModuleSize
-    Taille d'un module en pixels pour le GIF animé (défaut 4, le GIF est plus long à produire).
+    Size of a module in pixels for the animated GIF (default 4, the GIF takes longer to produce).
 
 .PARAMETER Border
-    Marge blanche autour du QR, en modules (défaut 4, la valeur recommandée par la norme).
+    White margin around the QR code, in modules (default 4, the value recommended by the standard).
 
 .PARAMETER Format
-    Sorties à produire : Png, Gif, Html (défaut : les trois).
+    Outputs to produce: Png, Gif, Html (default: all three).
 
 .PARAMETER FrameDelayMs
-    Durée d'affichage de chaque QR dans le GIF et le diaporama HTML (défaut 800 ms).
+    How long each QR code is shown in the GIF and the HTML slideshow (default 800 ms).
 
 .PARAMETER Password
-    Facultatif, pour un usage automatisé : mot de passe sous forme de SecureString.
-    Sans ce paramètre, il est demandé au clavier (saisie masquée et confirmée).
+    Optional, for automated use: password as a SecureString.
+    Without this parameter, it is prompted for on the keyboard (masked and confirmed input).
 
 .EXAMPLE
     .\ConvertTo-QRCodes.ps1 -Path .\secret.txt
-    Demande un mot de passe et transmet archive-secret.zip (qui contient secret.txt), une archive chiffrée en AES-256.
+    Asks for a password and transfers archive-secret.zip (which contains secret.txt), an AES-256 encrypted archive.
 
 .EXAMPLE
     .\ConvertTo-QRCodes.ps1 -Path C:\temp\photo.jpg -ChunkSize 300 -ErrorCorrection Q -Format Html
@@ -103,10 +103,10 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 # =====================================================================================
-#  Tables de la norme QR (ISO/IEC 18004)
+#  QR standard tables (ISO/IEC 18004)
 # =====================================================================================
 
-# Octets de correction par bloc, indexé [niveau][version] (niveaux L, M, Q, H).
+# Error correction bytes per block, indexed [level][version] (levels L, M, Q, H).
 $script:EccCodewordsPerBlock = @(
     @(-1,  7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30),
     @(-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28),
@@ -114,7 +114,7 @@ $script:EccCodewordsPerBlock = @(
     @(-1, 17, 28, 22, 16, 22, 28, 26, 26, 24, 28, 24, 28, 22, 24, 24, 30, 28, 28, 26, 28, 30, 24, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30)
 )
 
-# Nombre de blocs de correction, indexé [niveau][version].
+# Number of error correction blocks, indexed [level][version].
 $script:NumEccBlocks = @(
     @(-1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12, 12, 12, 13, 14, 15, 16, 17, 18, 19, 19, 20, 21, 22, 24, 25),
     @(-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49),
@@ -125,15 +125,15 @@ $script:NumEccBlocks = @(
 $script:EclIndex      = @{ L = 0; M = 1; Q = 2; H = 3 }
 $script:EclFormatBits = @(1, 0, 3, 2)
 
-# Jeu de caractères du mode alphanumérique QR (= alphabet Base45, RFC 9285).
+# Character set of the QR alphanumeric mode (= Base45 alphabet, RFC 9285).
 $script:AlnumChars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:'
 
-# Modules : 48 = '0' = clair, 49 = '1' = foncé (codes ASCII, pratique pour le calcul de pénalité).
+# Modules: 48 = '0' = light, 49 = '1' = dark (ASCII codes, handy for the penalty computation).
 $script:LIGHT = [byte]48
 $script:DARK  = [byte]49
 
 # =====================================================================================
-#  Corps de Galois GF(256), polynôme 0x11D
+#  Galois field GF(256), polynomial 0x11D
 # =====================================================================================
 
 $script:GfExp = New-Object 'int[]' 512
@@ -190,7 +190,7 @@ function Get-RsRemainder([int[]]$Data, [int[]]$Divisor) {
 }
 
 # =====================================================================================
-#  Capacités
+#  Capacities
 # =====================================================================================
 
 function Get-RawDataModules([int]$Ver) {
@@ -217,7 +217,7 @@ function Get-AlnumBitLength([int]$Length, [int]$Ver) {
 }
 
 # =====================================================================================
-#  Encodage des données (mode alphanumérique) + correction d'erreur
+#  Data encoding (alphanumeric mode) + error correction
 # =====================================================================================
 
 function Add-Bits([System.Collections.Generic.List[byte]]$Bits, [int]$Value, [int]$Count) {
@@ -226,15 +226,15 @@ function Add-Bits([System.Collections.Generic.List[byte]]$Bits, [int]$Value, [in
 
 function Get-QrDataCodewords([string]$Text, [int]$Ver, [int]$Ecl) {
     $bits = New-Object 'System.Collections.Generic.List[byte]'
-    Add-Bits $bits 2 4                                   # mode alphanumérique 0010
+    Add-Bits $bits 2 4                                   # alphanumeric mode 0010
     Add-Bits $bits $Text.Length (Get-CharCountBits $Ver)
     $i = 0
     while ($i -lt $Text.Length) {
         $a = $script:AlnumChars.IndexOf($Text[$i])
-        if ($a -lt 0) { throw "Caractère non alphanumérique QR : '$($Text[$i])'" }
+        if ($a -lt 0) { throw "Not a QR alphanumeric character: '$($Text[$i])'" }
         if ($i + 1 -lt $Text.Length) {
             $b = $script:AlnumChars.IndexOf($Text[$i + 1])
-            if ($b -lt 0) { throw "Caractère non alphanumérique QR : '$($Text[$i + 1])'" }
+            if ($b -lt 0) { throw "Not a QR alphanumeric character: '$($Text[$i + 1])'" }
             Add-Bits $bits (45 * $a + $b) 11
             $i += 2
         }
@@ -245,7 +245,7 @@ function Get-QrDataCodewords([string]$Text, [int]$Ver, [int]$Ecl) {
     }
     $numCw = Get-NumDataCodewords $Ver $Ecl
     $capBits = $numCw * 8
-    if ($bits.Count -gt $capBits) { throw "Données trop longues pour la version $Ver." }
+    if ($bits.Count -gt $capBits) { throw "Data too long for version $Ver." }
     $term = [Math]::Min(4, $capBits - $bits.Count)
     for ($i = 0; $i -lt $term; $i++) { $bits.Add(0) }
     while ($bits.Count % 8 -ne 0) { $bits.Add(0) }
@@ -285,7 +285,7 @@ function Add-EccAndInterleave([int[]]$Data, [int]$Ver, [int]$Ecl) {
         $blk = New-Object 'int[]' ($shortLen + 1)
         [Array]::Copy($dat, 0, $blk, 0, $datLen)
         $eccStart = $datLen
-        if ($i -lt $numShort) { $eccStart = $datLen + 1 }   # case vide dans les blocs courts
+        if ($i -lt $numShort) { $eccStart = $datLen + 1 }   # empty slot in the short blocks
         [Array]::Copy($ecc, 0, $blk, $eccStart, $eccLen)
         $blocks.Add($blk)
     }
@@ -304,7 +304,7 @@ function Add-EccAndInterleave([int[]]$Data, [int]$Ver, [int]$Ecl) {
 }
 
 # =====================================================================================
-#  Gabarit d'une version : motifs fixes, ordre de placement, masques (calculé une fois)
+#  Template for a version: fixed patterns, placement order, masks (computed once)
 # =====================================================================================
 
 function Get-AlignmentPositions([int]$Ver) {
@@ -335,12 +335,12 @@ function New-QrTemplate([int]$Ver) {
         $f[$idx] = $true
     }
 
-    # Motifs de synchronisation
+    # Timing patterns
     for ($i = 0; $i -lt $n; $i++) {
         SetFn 6 $i ($i % 2 -eq 0)
         SetFn $i 6 ($i % 2 -eq 0)
     }
-    # Motifs de repérage (3 coins) + séparateurs
+    # Finder patterns (3 corners) + separators
     foreach ($c in @(@(3, 3), @(($n - 4), 3), @(3, ($n - 4)))) {
         for ($dy = -4; $dy -le 4; $dy++) {
             for ($dx = -4; $dx -le 4; $dx++) {
@@ -352,7 +352,7 @@ function New-QrTemplate([int]$Ver) {
             }
         }
     }
-    # Motifs d'alignement
+    # Alignment patterns
     $ap = Get-AlignmentPositions $Ver
     $na = $ap.Length
     for ($i = 0; $i -lt $na; $i++) {
@@ -365,7 +365,7 @@ function New-QrTemplate([int]$Ver) {
             }
         }
     }
-    # Positions des informations de format (2 copies de 15 bits)
+    # Format information positions (2 copies of 15 bits)
     $fmt1 = New-Object 'int[]' 15
     $fmt2 = New-Object 'int[]' 15
     for ($i = 0; $i -le 5; $i++) { $fmt1[$i] = $i * $n + 8 }
@@ -376,9 +376,9 @@ function New-QrTemplate([int]$Ver) {
     for ($i = 0; $i -lt 8; $i++) { $fmt2[$i] = 8 * $n + ($n - 1 - $i) }
     for ($i = 8; $i -lt 15; $i++) { $fmt2[$i] = ($n - 15 + $i) * $n + 8 }
     foreach ($idx in ($fmt1 + $fmt2)) { $f[$idx] = $true; $m[$idx] = $script:LIGHT }
-    SetFn 8 ($n - 8) $true                                   # module sombre obligatoire
+    SetFn 8 ($n - 8) $true                                   # mandatory dark module
 
-    # Informations de version (versions >= 7)
+    # Version information (versions >= 7)
     if ($Ver -ge 7) {
         $rem = $Ver
         for ($i = 0; $i -lt 12; $i++) { $rem = ($rem -shl 1) -bxor (($rem -shr 11) * 0x1F25) }
@@ -392,7 +392,7 @@ function New-QrTemplate([int]$Ver) {
         }
     }
 
-    # Ordre de placement des bits (zigzag par colonnes de 2, de bas en haut puis haut en bas)
+    # Bit placement order (zigzag in 2-wide columns, bottom to top then top to bottom)
     $positions = New-Object 'System.Collections.Generic.List[int]'
     for ($right = $n - 1; $right -ge 1; $right -= 2) {
         if ($right -eq 6) { $right = 5 }
@@ -406,7 +406,7 @@ function New-QrTemplate([int]$Ver) {
         }
     }
 
-    # Modules à inverser pour chacun des 8 masques
+    # Modules to invert for each of the 8 masks
     $flips = New-Object 'object[]' 8
     for ($k = 0; $k -lt 8; $k++) {
         $lst = New-Object 'System.Collections.Generic.List[int]'
@@ -458,7 +458,7 @@ function Set-FormatInfo([byte[]]$M, $Tpl, [int]$Ecl, [int]$Mask) {
 }
 
 # =====================================================================================
-#  Choix du masque : calcul de pénalité (règles 1 à 4 de la norme)
+#  Mask selection: penalty computation (rules 1 to 4 of the standard)
 # =====================================================================================
 
 $script:ReRuns   = New-Object 'System.Text.RegularExpressions.Regex' '0{5,}|1{5,}', 'Compiled'
@@ -493,16 +493,16 @@ function Get-QrPenalty([byte[]]$M, [int]$N) {
     $rs = [string]::Join('2', $rows)
     $cs = [string]::Join('2', $cols)
     $score = 0
-    # Règle 1 : suites de 5+ modules de même couleur
+    # Rule 1: runs of 5+ modules of the same color
     foreach ($mt in $script:ReRuns.Matches($rs)) { $score += $mt.Length - 2 }
     foreach ($mt in $script:ReRuns.Matches($cs)) { $score += $mt.Length - 2 }
-    # Règle 2 : blocs 2x2 de même couleur
+    # Rule 2: 2x2 blocks of the same color
     $score += 3 * $script:ReBlocks.Matches($ascii.GetString($vp)).Count
-    # Règle 3 : motifs ressemblant à un repère (1:1:3:1:1 + 4 clairs), bord = clair
+    # Rule 3: finder-like patterns (1:1:3:1:1 + 4 light), edge = light
     $r3 = '0000' + [string]::Join('000020000', $rows) + '0000'
     $c3 = '0000' + [string]::Join('000020000', $cols) + '0000'
     $score += 40 * ($script:ReFinder.Matches($r3).Count + $script:ReFinder.Matches($c3).Count)
-    # Règle 4 : équilibre clair/foncé
+    # Rule 4: light/dark balance
     $total = $N * $N
     $dark = $rs.Length - $rs.Replace('1', '').Length
     $k = [int][Math]::Ceiling([Math]::Abs($dark * 20 - $total * 10) / $total) - 1
@@ -511,7 +511,7 @@ function Get-QrPenalty([byte[]]$M, [int]$N) {
 }
 
 # =====================================================================================
-#  Construction d'un QR code complet
+#  Building a complete QR code
 # =====================================================================================
 
 function New-QrMatrix([string]$Text, $Tpl, [int]$Ecl) {
@@ -542,7 +542,7 @@ function New-QrMatrix([string]$Text, $Tpl, [int]$Ecl) {
 }
 
 # =====================================================================================
-#  Utilitaires : CRC-32, Adler-32, Base45
+#  Utilities: CRC-32, Adler-32, Base45
 # =====================================================================================
 
 $script:CrcTable = New-Object 'long[]' 256
@@ -608,7 +608,7 @@ function Write-UInt16LE([System.IO.Stream]$S, [int]$V) {
 }
 
 # =====================================================================================
-#  Écriture PNG (niveaux de gris 1 bit, zlib via DeflateStream intégré à .NET)
+#  PNG writer (1-bit grayscale, zlib via the DeflateStream built into .NET)
 # =====================================================================================
 
 function Add-PngChunk([System.IO.Stream]$S, [string]$Type, [byte[]]$Data) {
@@ -651,7 +651,7 @@ function ConvertTo-QrPng([byte[]]$M, [int]$N, [int]$Scale, [int]$Border) {
         for ($s = 0; $s -lt $Scale; $s++) { [Array]::Copy($line, 0, $raw, $base + $s * $stride, $stride) }
     }
 
-    # zlib = en-tête + deflate + Adler-32
+    # zlib = header + deflate + Adler-32
     $z = New-Object System.IO.MemoryStream
     $z.WriteByte(0x78); $z.WriteByte(0x9C)
     $ds = New-Object System.IO.Compression.DeflateStream($z, [System.IO.Compression.CompressionMode]::Compress, $true)
@@ -665,8 +665,8 @@ function ConvertTo-QrPng([byte[]]$M, [int]$N, [int]$Scale, [int]$Border) {
     $ihdr = New-Object System.IO.MemoryStream
     Write-UInt32BE $ihdr $dim
     Write-UInt32BE $ihdr $dim
-    $ihdr.WriteByte(1)   # profondeur 1 bit
-    $ihdr.WriteByte(0)   # niveaux de gris
+    $ihdr.WriteByte(1)   # 1-bit depth
+    $ihdr.WriteByte(0)   # grayscale
     $ihdr.WriteByte(0); $ihdr.WriteByte(0); $ihdr.WriteByte(0)
     Add-PngChunk $png 'IHDR' $ihdr.ToArray()
     Add-PngChunk $png 'IDAT' $z.ToArray()
@@ -675,7 +675,7 @@ function ConvertTo-QrPng([byte[]]$M, [int]$N, [int]$Scale, [int]$Border) {
 }
 
 # =====================================================================================
-#  Écriture GIF animé (LZW implémenté ici)
+#  Animated GIF writer (LZW implemented here)
 # =====================================================================================
 
 function Get-GifLzwData([byte[]]$M, [int]$N, [int]$Scale, [int]$Border) {
@@ -684,7 +684,7 @@ function Get-GifLzwData([byte[]]$M, [int]$N, [int]$Scale, [int]$Border) {
     $out = New-Object System.IO.MemoryStream
     $dict = New-Object 'int[]' 16384
     $codeSize = 3; $next = 6
-    $acc = 4; $nbits = 3            # code CLEAR (4) en premier
+    $acc = 4; $nbits = 3            # CLEAR code (4) first
     $prefix = -1
     $rowPix = New-Object 'byte[]' $dim
 
@@ -726,7 +726,7 @@ function Get-GifLzwData([byte[]]$M, [int]$N, [int]$Scale, [int]$Border) {
     $acc = $acc -bor ($prefix -shl $nbits); $nbits += $codeSize
     while ($nbits -ge 8) { $out.WriteByte([byte]($acc -band 255)); $acc = $acc -shr 8; $nbits -= 8 }
     if ($next -eq (1 -shl $codeSize) -and $codeSize -lt 12) { $codeSize++ }
-    $acc = $acc -bor (5 -shl $nbits); $nbits += $codeSize   # code EOI (5)
+    $acc = $acc -bor (5 -shl $nbits); $nbits += $codeSize   # EOI code (5)
     while ($nbits -gt 0) { $out.WriteByte([byte]($acc -band 255)); $acc = $acc -shr 8; $nbits -= 8 }
     return ,$out.ToArray()
 }
@@ -739,15 +739,15 @@ function Write-QrGif([string]$FilePath, $Matrices, [int]$N, [int]$Scale, [int]$B
         $hdr = [System.Text.Encoding]::ASCII.GetBytes('GIF89a')
         $fs.Write($hdr, 0, 6)
         Write-UInt16LE $fs $dim; Write-UInt16LE $fs $dim
-        $fs.WriteByte(0x80); $fs.WriteByte(0); $fs.WriteByte(0)      # palette globale de 2 couleurs
-        $pal = [byte[]](255, 255, 255, 0, 0, 0)                      # 0 = blanc, 1 = noir
+        $fs.WriteByte(0x80); $fs.WriteByte(0); $fs.WriteByte(0)      # global palette of 2 colors
+        $pal = [byte[]](255, 255, 255, 0, 0, 0)                      # 0 = white, 1 = black
         $fs.Write($pal, 0, 6)
         $loop = [byte[]]((@(0x21, 0xFF, 0x0B) + [System.Text.Encoding]::ASCII.GetBytes('NETSCAPE2.0') + @(3, 1, 0, 0, 0)))
-        $fs.Write($loop, 0, $loop.Length)                             # boucle infinie
+        $fs.Write($loop, 0, $loop.Length)                             # infinite loop
         $idx = 0
         foreach ($m in $Matrices) {
             $idx++
-            Write-Progress -Activity 'GIF animé' -Status "Image $idx / $($Matrices.Count)" -PercentComplete (100 * $idx / $Matrices.Count)
+            Write-Progress -Activity 'Animated GIF' -Status "Frame $idx / $($Matrices.Count)" -PercentComplete (100 * $idx / $Matrices.Count)
             $fs.WriteByte(0x21); $fs.WriteByte(0xF9); $fs.WriteByte(4); $fs.WriteByte(4)
             Write-UInt16LE $fs $delayCs
             $fs.WriteByte(0); $fs.WriteByte(0)
@@ -755,7 +755,7 @@ function Write-QrGif([string]$FilePath, $Matrices, [int]$N, [int]$Scale, [int]$B
             Write-UInt16LE $fs 0; Write-UInt16LE $fs 0
             Write-UInt16LE $fs $dim; Write-UInt16LE $fs $dim
             $fs.WriteByte(0)
-            $fs.WriteByte(2)                                          # taille de code LZW minimale
+            $fs.WriteByte(2)                                          # minimum LZW code size
             $lzw = Get-GifLzwData $m $N $Scale $Border
             $o = 0
             while ($o -lt $lzw.Length) {
@@ -767,18 +767,18 @@ function Write-QrGif([string]$FilePath, $Matrices, [int]$N, [int]$Scale, [int]$B
             $fs.WriteByte(0)
         }
         $fs.WriteByte(0x3B)
-        Write-Progress -Activity 'GIF animé' -Completed
+        Write-Progress -Activity 'Animated GIF' -Completed
     }
     finally { $fs.Dispose() }
 }
 
 # =====================================================================================
-#  Diaporama HTML autonome (images intégrées, aucun accès réseau)
+#  Standalone HTML slideshow (embedded images, no network access)
 # =====================================================================================
 
 $script:HtmlTemplate = @'
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -802,13 +802,13 @@ input{font:inherit}
   <div id="stage"><img id="qr" alt="QR code"></div>
   <div id="bar">
     <span id="count"></span>
-    <button id="prev" title="Fl&#232;che gauche">&#9664;</button>
-    <button id="play" title="Espace">Pause</button>
-    <button id="next" title="Fl&#232;che droite">&#9654;</button>
-    <label>D&#233;lai <input id="delay" type="number" min="50" max="60000" step="50" value="__DELAY__"> ms</label>
-    <label>Paquets <input id="only" type="text" placeholder="tous (ex : 0,3,7-9)"></label>
-    <button id="fs" title="F">Plein &#233;cran</button>
-    <span id="info">__NAME__ &#183; __SIZE__ octets &#183; __TOTAL__ paquets &#183; QR v__VERSION__-__ECL__ &#183; ID __ID__</span>
+    <button id="prev" title="Left arrow">&#9664;</button>
+    <button id="play" title="Space">Pause</button>
+    <button id="next" title="Right arrow">&#9654;</button>
+    <label>Delay <input id="delay" type="number" min="50" max="60000" step="50" value="__DELAY__"> ms</label>
+    <label>Packets <input id="only" type="text" placeholder="all (e.g. 0,3,7-9)"></label>
+    <button id="fs" title="F">Full screen</button>
+    <span id="info">__NAME__ &#183; __SIZE__ bytes &#183; __TOTAL__ packets &#183; QR v__VERSION__-__ECL__ &#183; ID __ID__</span>
   </div>
 </div>
 <script>
@@ -826,11 +826,11 @@ function parse(s){var r=[],seen={};s.split(/[,; ]+/).forEach(function(p){
   for(var i=a;i<=b&&i<F.length;i++)if(!seen[i]){seen[i]=1;r.push(i);}});
   r.sort(function(x,y){return x-y;});return r.length?r:all();}
 function show(){var i=list[pos];img.src=F[i];
-  cnt.textContent='Paquet '+i+' / '+(F.length-1)+(list.length<F.length?'  ('+(pos+1)+'/'+list.length+')':'');}
+  cnt.textContent='Packet '+i+' / '+(F.length-1)+(list.length<F.length?'  ('+(pos+1)+'/'+list.length+')':'');}
 function step(d){pos=(pos+d+list.length)%list.length;show();}
 function schedule(){clearInterval(timer);timer=null;
   if(playing)timer=setInterval(function(){step(1);},Math.max(50,+delay.value||800));
-  play.textContent=playing?'Pause':'Lecture';}
+  play.textContent=playing?'Pause':'Play';}
 function toggle(){playing=!playing;schedule();}
 document.getElementById('prev').onclick=function(){step(-1);};
 document.getElementById('next').onclick=function(){step(1);};
@@ -851,10 +851,10 @@ list=all();show();schedule();
 
 
 # =====================================================================================
-#  Archive ZIP chiffrée AES-256 (format WinZip AE-2), construite entièrement en mémoire
-#    - clés : PBKDF2-HMAC-SHA1 (1000 itérations, imposé par le format), sel aléatoire 16 octets
-#    - chiffrement : AES-256 en mode CTR (compteur little-endian démarrant à 1)
-#    - intégrité : HMAC-SHA1 tronqué à 10 octets sur les données chiffrées
+#  AES-256 encrypted ZIP archive (WinZip AE-2 format), built entirely in memory
+#    - keys: PBKDF2-HMAC-SHA1 (1000 iterations, mandated by the format), random 16-byte salt
+#    - encryption: AES-256 in CTR mode (little-endian counter starting at 1)
+#    - integrity: HMAC-SHA1 truncated to 10 bytes over the encrypted data
 # =====================================================================================
 
 function ConvertFrom-SecurePassword([System.Security.SecureString]$Secure) {
@@ -868,18 +868,18 @@ function ConvertFrom-SecurePassword([System.Security.SecureString]$Secure) {
 
 function Read-NewPassword {
     for ($try = 0; $try -lt 3; $try++) {
-        $p1 = Read-Host 'Mot de passe de chiffrement' -AsSecureString
-        $p2 = Read-Host 'Confirmez le mot de passe' -AsSecureString
+        $p1 = Read-Host 'Encryption password' -AsSecureString
+        $p2 = Read-Host 'Confirm the password' -AsSecureString
         $b1 = ConvertFrom-SecurePassword $p1
         $b2 = ConvertFrom-SecurePassword $p2
         $same = ($b1.Length -eq $b2.Length)
         if ($same) { for ($i = 0; $i -lt $b1.Length; $i++) { if ($b1[$i] -ne $b2[$i]) { $same = $false; break } } }
         [Array]::Clear($b2, 0, $b2.Length)
-        if ($b1.Length -eq 0) { Write-Warning 'Le mot de passe ne peut pas être vide.'; continue }
-        if (-not $same) { [Array]::Clear($b1, 0, $b1.Length); Write-Warning 'Les deux saisies sont différentes.'; continue }
+        if ($b1.Length -eq 0) { Write-Warning 'The password cannot be empty.'; continue }
+        if (-not $same) { [Array]::Clear($b1, 0, $b1.Length); Write-Warning 'The two entries do not match.'; continue }
         return ,$b1
     }
-    throw 'Mot de passe non confirmé.'
+    throw 'Password not confirmed.'
 }
 
 function Write-LE16([System.IO.Stream]$S, [int]$V) { $S.WriteByte([byte]($V -band 255)); $S.WriteByte([byte](($V -shr 8) -band 255)) }
@@ -889,7 +889,7 @@ function Write-LE32([System.IO.Stream]$S, [long]$V) {
 }
 
 function New-AesZip([byte[]]$Data, [string]$EntryName, [byte[]]$PasswordBytes, [datetime]$Time) {
-    # 1. Compression Deflate (ou stockage si elle ne fait rien gagner)
+    # 1. Deflate compression (or store if it saves nothing)
     $ms = New-Object System.IO.MemoryStream
     $ds = New-Object System.IO.Compression.DeflateStream($ms, [System.IO.Compression.CompressionLevel]::Optimal, $true)
     $ds.Write($Data, 0, $Data.Length)
@@ -898,7 +898,7 @@ function New-AesZip([byte[]]$Data, [string]$EntryName, [byte[]]$PasswordBytes, [
     $method = 8
     if ($comp.Length -ge $Data.Length) { $comp = $Data; $method = 0 }
 
-    # 2. Dérivation des clés
+    # 2. Key derivation
     $salt = New-Object 'byte[]' 16
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
     $rng.GetBytes($salt); $rng.Dispose()
@@ -909,7 +909,7 @@ function New-AesZip([byte[]]$Data, [string]$EntryName, [byte[]]$PasswordBytes, [
     $macKey = New-Object 'byte[]' 32; [Array]::Copy($dk, 32, $macKey, 0, 32)
     $pwv    = New-Object 'byte[]' 2;  [Array]::Copy($dk, 64, $pwv, 0, 2)
 
-    # 3. AES-256-CTR : flux de clé = AES-ECB(compteur 1, 2, 3...)
+    # 3. AES-256-CTR: keystream = AES-ECB(counter 1, 2, 3...)
     $cipher = New-Object 'byte[]' $comp.Length
     if ($comp.Length -gt 0) {
         $nBlocks = [int][Math]::Ceiling($comp.Length / 16)
@@ -931,26 +931,26 @@ function New-AesZip([byte[]]$Data, [string]$EntryName, [byte[]]$PasswordBytes, [
     }
     if ($method -eq 8) { [Array]::Clear($comp, 0, $comp.Length) }
 
-    # 4. Code d'authentification
+    # 4. Authentication code
     $hmac = New-Object System.Security.Cryptography.HMACSHA1 -ArgumentList (, $macKey)
     $auth = $hmac.ComputeHash($cipher)
     $hmac.Dispose()
     [Array]::Clear($dk, 0, $dk.Length); [Array]::Clear($aesKey, 0, 32); [Array]::Clear($macKey, 0, 32)
 
-    # 5. Structure ZIP (en-tête local, données, répertoire central, fin de répertoire)
+    # 5. ZIP structure (local header, data, central directory, end of central directory)
     $nameBytes = (New-Object System.Text.UTF8Encoding $false).GetBytes($EntryName)
     $year = [Math]::Max(1980, $Time.Year)
     $dosTime = ($Time.Hour -shl 11) -bor ($Time.Minute -shl 5) -bor [int][Math]::Floor($Time.Second / 2)
     $dosDate = (($year - 1980) -shl 9) -bor ($Time.Month -shl 5) -bor $Time.Day
     $compSize = 16 + 2 + $cipher.Length + 10
-    $flags = 0x0801                                   # bit 0 : chiffré, bit 11 : nom en UTF-8
-    $extra = [byte[]](0x01, 0x99, 7, 0, 2, 0, 0x41, 0x45, 3, $method, 0)   # 0x9901, AE-2, "AE", AES-256, méthode réelle
+    $flags = 0x0801                                   # bit 0: encrypted, bit 11: UTF-8 name
+    $extra = [byte[]](0x01, 0x99, 7, 0, 2, 0, 0x41, 0x45, 3, $method, 0)   # 0x9901, AE-2, "AE", AES-256, actual method
 
     $z = New-Object System.IO.MemoryStream
     Write-LE32 $z 0x04034b50
     Write-LE16 $z 51; Write-LE16 $z $flags; Write-LE16 $z 99
     Write-LE16 $z $dosTime; Write-LE16 $z $dosDate
-    Write-LE32 $z 0                                    # CRC à 0 en AE-2
+    Write-LE32 $z 0                                    # CRC is 0 in AE-2
     Write-LE32 $z $compSize; Write-LE32 $z $Data.Length
     Write-LE16 $z $nameBytes.Length; Write-LE16 $z $extra.Length
     $z.Write($nameBytes, 0, $nameBytes.Length); $z.Write($extra, 0, $extra.Length)
@@ -964,7 +964,7 @@ function New-AesZip([byte[]]$Data, [string]$EntryName, [byte[]]$PasswordBytes, [
     Write-LE32 $z 0; Write-LE32 $z $compSize; Write-LE32 $z $Data.Length
     Write-LE16 $z $nameBytes.Length; Write-LE16 $z $extra.Length; Write-LE16 $z 0
     Write-LE16 $z 0; Write-LE16 $z 0; Write-LE32 $z 0x20
-    Write-LE32 $z 0                                    # position de l'en-tête local
+    Write-LE32 $z 0                                    # local header offset
     $z.Write($nameBytes, 0, $nameBytes.Length); $z.Write($extra, 0, $extra.Length)
     $cdSize = $z.Position - $cdStart
 
@@ -975,32 +975,32 @@ function New-AesZip([byte[]]$Data, [string]$EntryName, [byte[]]$PasswordBytes, [
 }
 
 # =====================================================================================
-#  Programme principal
+#  Main program
 # =====================================================================================
 
 $swTotal = [System.Diagnostics.Stopwatch]::StartNew()
 
 $item = Get-Item -LiteralPath $Path
-if ($item.PSIsContainer) { throw "'$Path' est un dossier, pas un fichier." }
+if ($item.PSIsContainer) { throw "'$Path' is a folder, not a file." }
 $fileBytes = [System.IO.File]::ReadAllBytes($item.FullName)
 
-# Chiffrement systématique : archive ZIP AES-256 construite en mémoire
+# Always encrypted: AES-256 ZIP archive built in memory
 if ($Password) { $pwBytes = ConvertFrom-SecurePassword $Password } else { $pwBytes = Read-NewPassword }
-if ($pwBytes.Length -eq 0) { throw 'Le mot de passe ne peut pas être vide.' }
+if ($pwBytes.Length -eq 0) { throw 'The password cannot be empty.' }
 $zipBytes = New-AesZip $fileBytes $item.Name $pwBytes $item.LastWriteTime
 [Array]::Clear($pwBytes, 0, $pwBytes.Length)
-[Array]::Clear($fileBytes, 0, $fileBytes.Length)       # efface la copie en clair en mémoire
+[Array]::Clear($fileBytes, 0, $fileBytes.Length)       # wipe the clear-text copy from memory
 $fileBytes = $zipBytes
 $baseName = [System.IO.Path]::GetFileNameWithoutExtension($item.Name)
-if (-not $baseName) { $baseName = $item.Name.TrimStart('.') }   # ex. .env
-$displayName = 'archive-' + $baseName + '.zip'   # ex. secret.txt -> archive-secret.zip (secret.txt à l'intérieur)
+if (-not $baseName) { $baseName = $item.Name.TrimStart('.') }   # e.g. .env
+$displayName = 'archive-' + $baseName + '.zip'   # e.g. secret.txt -> archive-secret.zip (secret.txt inside)
 
 $sha = [System.Security.Cryptography.SHA256]::Create()
 try { $hash = $sha.ComputeHash($fileBytes) } finally { $sha.Dispose() }
 $sha256Hex = -join ($hash | ForEach-Object { $_.ToString('x2') })
 $fileId = $sha256Hex.Substring(0, 8).ToUpperInvariant()
 
-# Les données chiffrées ne se compressent pas : l'archive ZIP est déjà compressée (Deflate) avant chiffrement.
+# Encrypted data does not compress: the ZIP archive is already compressed (Deflate) before encryption.
 $payload = $fileBytes
 $encoding = 'none'
 
@@ -1026,8 +1026,8 @@ function New-FrameText([int]$Index, [byte[]]$Bytes, [int]$Offset, [int]$Count) {
     return "QRF1:${fileId}:${Index}:${total}:${crc}:" + (ConvertTo-Base45 $Bytes $Offset $Count)
 }
 
-Write-Host "Fichier      : $($item.FullName) ($($item.Length) octets)"
-Write-Host "Chiffrement  : archive ZIP AES-256 $displayName ($($fileBytes.Length) octets)"
+Write-Host "File         : $($item.FullName) ($($item.Length) bytes)"
+Write-Host "Encryption   : AES-256 ZIP archive $displayName ($($fileBytes.Length) bytes)"
 Write-Host "SHA-256      : $sha256Hex"
 
 $frames = New-Object 'System.Collections.Generic.List[string]'
@@ -1038,7 +1038,7 @@ for ($p = 1; $p -le $dataPackets; $p++) {
     $frames.Add((New-FrameText $p $payload $off $cnt))
 }
 
-# Choix de la version : la plus petite qui contient le plus long paquet
+# Version selection: the smallest one that holds the longest packet
 $ecl = $script:EclIndex[$ErrorCorrection]
 $maxLen = ($frames | Measure-Object -Property Length -Maximum).Maximum
 $ver = 0
@@ -1049,15 +1049,15 @@ for ($v = $startVer; $v -le 40; $v++) {
     if ($Version -gt 0) { break }
 }
 if ($ver -eq 0) {
-    if ($Version -gt 0) { throw "Un paquet ($maxLen caractères) ne tient pas dans un QR version $Version-$ErrorCorrection. Réduisez -ChunkSize ou augmentez -Version." }
-    throw "Un paquet ($maxLen caractères) ne tient pas dans un QR version 40-$ErrorCorrection. Réduisez -ChunkSize."
+    if ($Version -gt 0) { throw "A packet ($maxLen characters) does not fit in a version $Version-$ErrorCorrection QR code. Reduce -ChunkSize or increase -Version." }
+    throw "A packet ($maxLen characters) does not fit in a version 40-$ErrorCorrection QR code. Reduce -ChunkSize."
 }
 $tpl = New-QrTemplate $ver
 $n = $tpl.Size
-Write-Host "Paquets      : $total (1 manifeste + $dataPackets données de $ChunkSize octets max)"
+Write-Host "Packets      : $total (1 manifest + $dataPackets data packets of up to $ChunkSize bytes)"
 Write-Host "QR code      : version $ver-$ErrorCorrection, $n x $n modules"
 
-# Dossier de sortie
+# Output folder
 if (-not $OutputDirectory) {
     $root = $PSScriptRoot
     if (-not $root) { $root = (Get-Location).Path }
@@ -1077,7 +1077,7 @@ $dataUris = New-Object 'System.Collections.Generic.List[string]'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
 for ($i = 0; $i -lt $total; $i++) {
-    Write-Progress -Activity 'Génération des QR codes' -Status "Paquet $i / $($total - 1)" -PercentComplete (100 * ($i + 1) / $total)
+    Write-Progress -Activity 'Generating QR codes' -Status "Packet $i / $($total - 1)" -PercentComplete (100 * ($i + 1) / $total)
     $m = New-QrMatrix $frames[$i] $tpl $ecl
     if ($wantGif) { $matrices.Add($m) }
     if ($wantPng -or $wantHtml) {
@@ -1089,9 +1089,9 @@ for ($i = 0; $i -lt $total; $i++) {
         if ($wantHtml) { $dataUris.Add('"data:image/png;base64,' + [Convert]::ToBase64String($png) + '"') }
     }
 }
-Write-Progress -Activity 'Génération des QR codes' -Completed
+Write-Progress -Activity 'Generating QR codes' -Completed
 
-# Fichiers annexes : manifeste lisible et texte brut de chaque QR (utile pour tester l'appli)
+# Side files: readable manifest and raw text of each QR code (useful for testing the app)
 [System.IO.File]::WriteAllText((Join-Path $OutputDirectory 'manifest.json'), $manifestJson, $utf8)
 [System.IO.File]::WriteAllLines((Join-Path $OutputDirectory 'packets.txt'), $frames.ToArray(), $utf8)
 
@@ -1117,11 +1117,11 @@ if ($wantGif) {
 
 $swTotal.Stop()
 Write-Host ''
-Write-Host "Terminé en $([Math]::Round($swTotal.Elapsed.TotalSeconds, 1)) s -> $OutputDirectory" -ForegroundColor Green
+Write-Host "Done in $([Math]::Round($swTotal.Elapsed.TotalSeconds, 1)) s -> $OutputDirectory" -ForegroundColor Green
 if ($wantPng)  { Write-Host "  PNG  : packet_$('0' * $pad).png ... ($total images)" }
 if ($wantGif)  { Write-Host "  GIF  : $outBase.gif" }
-if ($wantHtml) { Write-Host "  HTML : $outBase.html (ouvrir dans un navigateur, plein écran avec F)" }
-Write-Host "  Texte: packets.txt, manifest.json"
+if ($wantHtml) { Write-Host "  HTML : $outBase.html (open in a browser, full screen with F)" }
+Write-Host "  Text : packets.txt, manifest.json"
 
 [pscustomobject]@{
     FileId          = $fileId

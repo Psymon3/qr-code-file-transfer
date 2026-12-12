@@ -1,131 +1,131 @@
-# ConvertTo-QRCodes.ps1 : fichier → série de QR codes
+# ConvertTo-QRCodes.ps1: file → series of QR codes
 
-Le script demande toujours un mot de passe et chiffre toujours le fichier (voir « Chiffrement »).
+The script always asks for a password and always encrypts the file (see "Encryption").
 
-Script 100 % PowerShell natif (Windows PowerShell 5.1 ou PowerShell 7+). Aucun module, aucune DLL, aucun appel réseau : l'encodeur QR (Reed-Solomon, masques, versions 1 à 40), l'écriture PNG et l'écriture GIF animé sont codés dans le script.
+100 % native PowerShell script (Windows PowerShell 5.1 or PowerShell 7+). No module, no DLL, no network call: the QR encoder (Reed-Solomon, masks, versions 1 to 40), the PNG writer and the animated GIF writer are coded in the script.
 
-## Utilisation
+## Usage
 
 ```powershell
-# Demande le mot de passe, puis produit PNG + GIF animé + diaporama HTML dans .\QR_Output\<nom>_<ID>\
+# Asks for the password, then produces PNG + animated GIF + HTML slideshow in .\QR_Output\<name>_<ID>\
 .\ConvertTo-QRCodes.ps1 -Path .\secret.txt
 
-# QR moins denses (plus faciles à lire), plus de correction d'erreur, HTML seulement
+# Less dense QR codes (easier to read), more error correction, HTML only
 .\ConvertTo-QRCodes.ps1 -Path C:\temp\photo.jpg -ChunkSize 300 -ErrorCorrection Q -Format Html
 ```
 
-Si l'exécution de scripts est bloquée : `powershell -ExecutionPolicy Bypass -File .\ConvertTo-QRCodes.ps1 -Path .\secret.txt`
+If running scripts is blocked: `powershell -ExecutionPolicy Bypass -File .\ConvertTo-QRCodes.ps1 -Path .\secret.txt`
 
-| Paramètre | Défaut | Rôle |
+| Parameter | Default | Role |
 |---|---|---|
-| `-Path` | (obligatoire) | Fichier à convertir |
-| `-OutputDirectory` | `QR_Output\<nom>_<ID>` à côté du script | Dossier de sortie |
-| `-ChunkSize` | 500 | Octets de données par QR (plus petit = QR moins denses mais plus nombreux) |
-| `-ErrorCorrection` | M | L, M, Q ou H (7 / 15 / 25 / 30 % de redondance) |
-| `-Version` | 0 (auto) | Force la version QR 1 à 40 |
-| `-ModuleSize` | 8 | Pixels par module dans les PNG et le HTML |
-| `-GifModuleSize` | 4 | Pixels par module dans le GIF |
-| `-Border` | 4 | Marge blanche en modules |
-| `-Format` | Png, Gif, Html | Sorties à produire |
-| `-FrameDelayMs` | 800 | Durée d'affichage de chaque QR (GIF et HTML) |
-| `-Password` | (demandé au clavier) | Facultatif : mot de passe en `SecureString`, pour un usage automatisé |
+| `-Path` | (required) | File to convert |
+| `-OutputDirectory` | `QR_Output\<name>_<ID>` next to the script | Output folder |
+| `-ChunkSize` | 500 | Data bytes per QR code (smaller = less dense QR codes, but more of them) |
+| `-ErrorCorrection` | M | L, M, Q or H (7 / 15 / 25 / 30 % redundancy) |
+| `-Version` | 0 (auto) | Forces QR version 1 to 40 |
+| `-ModuleSize` | 8 | Pixels per module in the PNGs and the HTML |
+| `-GifModuleSize` | 4 | Pixels per module in the GIF |
+| `-Border` | 4 | White margin, in modules |
+| `-Format` | Png, Gif, Html | Outputs to produce |
+| `-FrameDelayMs` | 800 | How long each QR code is shown (GIF and HTML) |
+| `-Password` | (prompted on the keyboard) | Optional: password as a `SecureString`, for automated use |
 
-## Chiffrement (toujours actif)
+## Encryption (always on)
 
-Le mot de passe est demandé deux fois, en saisie masquée. Le fichier est placé dans une archive ZIP chiffrée en **AES-256**, au format standard WinZip AE-2. On peut l'ouvrir avec 7-Zip, WinRAR, PeaZip, ou ZArchiver sur Android. L'Explorateur de Windows, lui, ne sait pas ouvrir ce type d'archive.
+The password is asked twice, with masked input. The file is placed in a ZIP archive encrypted with **AES-256**, in the standard WinZip AE-2 format. It can be opened with 7-Zip, WinRAR, PeaZip, or ZArchiver on Android. Windows File Explorer, however, cannot open this type of archive.
 
-L'archive est construite **entièrement en mémoire** : le fichier n'est jamais écrit en clair sur le disque, et la copie en clair est effacée de la mémoire du script après chiffrement. Les QR, le GIF, le HTML, `packets.txt` et `manifest.json` ne contiennent que l'archive chiffrée.
+The archive is built **entirely in memory**: the file is never written in clear text to disk, and the clear-text copy is wiped from the script's memory after encryption. The QR codes, the GIF, the HTML, `packets.txt` and `manifest.json` only contain the encrypted archive.
 
-Le format impose les choix suivants :
-- **Clés.** Elles sont dérivées du mot de passe par PBKDF2-HMAC-SHA1 avec 1000 itérations et un sel aléatoire de 16 octets. Le nombre d'itérations est fixé par le format, donc **un mot de passe long** (une phrase de passe) est indispensable.
-- **Chiffrement.** AES-256 en mode CTR.
-- **Intégrité.** Un code HMAC-SHA1 détecte toute modification ou un mauvais mot de passe.
-- **Ce qui reste visible.** Comme dans toute archive ZIP chiffrée, le **nom du fichier** et sa **taille d'origine** apparaissent en clair dans les en-têtes de l'archive. Le contenu, lui, est chiffré.
+The format imposes the following choices:
+- **Keys.** They are derived from the password with PBKDF2-HMAC-SHA1, 1000 iterations and a random 16-byte salt. The iteration count is fixed by the format, so **a long password** (a passphrase) is essential.
+- **Encryption.** AES-256 in CTR mode.
+- **Integrity.** An HMAC-SHA1 code detects any tampering or a wrong password.
+- **What stays visible.** As with any encrypted ZIP archive, the **file name** and its **original size** appear in clear text in the archive headers. The content itself is encrypted.
 
-Le manifeste (paquet 0) décrit l'archive : `name` = `archive-<nom sans extension>.zip` (ex. `archive-secret.zip`, qui contient `secret.txt`), et `size`/`sha256` sont ceux de l'archive chiffrée. Il ajoute aussi `"container":"zip-aes256"`.
+The manifest (packet 0) describes the archive: `name` = `archive-<name without extension>.zip` (e.g. `archive-secret.zip`, which contains `secret.txt`), and `size`/`sha256` are those of the encrypted archive. It also adds `"container":"zip-aes256"`.
 
-### Ce qui est produit
+### What is produced
 
-- `packet_0000.png`, `packet_0001.png`, … : un QR par paquet.
-- `<nom>.gif` : GIF animé qui boucle sur tous les paquets.
-- `<nom>.html` : diaporama autonome, conseillé pour le transfert. On peut y régler le délai, faire pause (Espace), avancer ou reculer (flèches), passer en plein écran (F), et ne rejouer que certains paquets (ex. `0,3,7-9`) pour compléter ceux qui manquent.
-- `packets.txt` : le texte exact de chaque QR, un par ligne. Pratique pour développer l'application de reconstruction sans scanner.
-- `manifest.json` : le manifeste en clair.
+- `packet_0000.png`, `packet_0001.png`, …: one QR code per packet.
+- `<name>.gif`: animated GIF that loops over all packets.
+- `<name>.html`: standalone slideshow, recommended for the transfer. You can set the delay, pause (Space), go forward or back (arrows), switch to full screen (F), and replay only some packets (e.g. `0,3,7-9`) to fill in the missing ones.
+- `packets.txt`: the exact text of each QR code, one per line. Handy for developing the reconstruction app without scanning.
+- `manifest.json`: the manifest in clear text.
 
-## Format des paquets (QRF1)
+## Packet format (QRF1)
 
-Chaque QR contient une ligne de texte :
+Each QR code contains one line of text:
 
 ```
-QRF1:<ID>:<INDEX>:<TOTAL>:<CRC32>:<DONNEES>
+QRF1:<ID>:<INDEX>:<TOTAL>:<CRC32>:<DATA>
 ```
 
-| Champ | Contenu |
+| Field | Content |
 |---|---|
-| `QRF1` | Signature et version du format |
-| `ID` | 8 caractères hexadécimaux majuscules : les 4 premiers octets du SHA-256 de l'archive chiffrée. Ils identifient la série, ce qui permet d'ignorer les QR d'un autre fichier. |
-| `INDEX` | Numéro du paquet, en décimal, de `0` à `TOTAL-1` |
-| `TOTAL` | Nombre total de paquets de la série, manifeste compris |
-| `CRC32` | CRC-32 (IEEE, celui de zip/PNG) des octets décodés de `DONNEES`, 8 hex majuscules |
-| `DONNEES` | Octets du paquet encodés en **Base45** (RFC 9285) |
+| `QRF1` | Format signature and version |
+| `ID` | 8 uppercase hexadecimal characters: the first 4 bytes of the SHA-256 of the encrypted archive. They identify the series, which makes it possible to ignore QR codes from another file. |
+| `INDEX` | Packet number, in decimal, from `0` to `TOTAL-1` |
+| `TOTAL` | Total number of packets in the series, manifest included |
+| `CRC32` | CRC-32 (IEEE, the zip/PNG one) of the decoded bytes of `DATA`, 8 uppercase hex |
+| `DATA` | Packet bytes encoded in **Base45** (RFC 9285) |
 
-Pour séparer les champs, on coupe la ligne sur les **5 premiers** `:` seulement, car l'alphabet Base45 contient lui-même `:`.
+To split the fields, cut the line on the **first 5** `:` only, because the Base45 alphabet itself contains `:`.
 
-Pourquoi Base45 : tous les caractères (`0-9 A-Z espace $ % * + - . / :`) appartiennent au mode alphanumérique des QR codes, le plus compact pour du texte (~97 % d'efficacité contre 75 % pour du Base64). Et le contenu reste du texte pur, que tous les lecteurs de QR (ZXing, ML Kit, Vision…) renvoient sans altération, contrairement aux octets binaires bruts.
+Why Base45: all its characters (`0-9 A-Z space $ % * + - . / :`) belong to the QR code alphanumeric mode, the most compact one for text (~97 % efficiency versus 75 % for Base64). And the content stays plain text, which every QR reader (ZXing, ML Kit, Vision…) returns unaltered, unlike raw binary bytes.
 
-### Paquet 0 : le manifeste
+### Packet 0: the manifest
 
-`DONNEES` décodé = JSON UTF-8, par exemple :
+Decoded `DATA` = UTF-8 JSON, for example:
 
 ```json
 {"format":"QRF1","name":"archive-secret.zip","size":172,"sha256":"2ebe…1559","encoding":"none","payload":172,"chunk":500,"packets":2,"container":"zip-aes256"}
 ```
 
-| Clé | Signification |
+| Key | Meaning |
 |---|---|
-| `name` | Nom de l'archive transmise (`archive-<nom sans extension>.zip`) |
-| `size` | Taille de l'archive chiffrée, en octets |
-| `sha256` | SHA-256 de l'archive chiffrée, en hex minuscules |
-| `encoding` | `none` : l'archive ZIP est déjà compressée avant chiffrement. La valeur `gzip` est réservée aux anciennes séries non chiffrées. |
-| `container` | `zip-aes256` : la charge est une archive ZIP chiffrée en AES-256 |
-| `payload` | Taille de la charge transmise (après compression éventuelle) |
-| `chunk` | Taille maximale des données d'un paquet |
-| `packets` | Égal à `TOTAL` |
+| `name` | Name of the transferred archive (`archive-<name without extension>.zip`) |
+| `size` | Size of the encrypted archive, in bytes |
+| `sha256` | SHA-256 of the encrypted archive, in lowercase hex |
+| `encoding` | `none`: the ZIP archive is already compressed before encryption. The value `gzip` is reserved for older unencrypted series. |
+| `container` | `zip-aes256`: the payload is an AES-256 encrypted ZIP archive |
+| `payload` | Size of the transferred payload (after any compression) |
+| `chunk` | Maximum data size of a packet |
+| `packets` | Equal to `TOTAL` |
 
-### Paquets 1 à TOTAL-1 : les données
+### Packets 1 to TOTAL-1: the data
 
-Le paquet `i` contient les octets `[(i-1)*chunk, i*chunk)` de la charge. Le dernier peut être plus court.
+Packet `i` contains bytes `[(i-1)*chunk, i*chunk)` of the payload. The last one may be shorter.
 
-## Page de reconstruction : `Reconstruction.html`
+## Reconstruction page: `Reconstruction.html`
 
-C'est une page HTML autonome, d'un seul fichier, sans librairie ni accès réseau.
+It is a standalone, single-file HTML page, with no library and no network access.
 
-1. Ouvrir la page, appuyer sur **Démarrer la caméra** et filmer le diaporama `<nom>.html`. L'ordre n'a pas d'importance, et un compteur indique la progression.
-2. S'il manque des paquets, « copier » à côté de « Manquants » donne une liste du type `3,7-9`, à coller dans le champ « Paquets » du diaporama.
-3. Quand tout est reçu, la page vérifie la taille et le SHA-256, puis propose le téléchargement.
-4. Pour une archive chiffrée, deux possibilités :
-   - **télécharger le `.zip` chiffré**, à ouvrir ensuite avec une application ZIP ;
-   - **déchiffrer sur place** en saisissant le mot de passe. Un mauvais mot de passe est signalé et rien n'est produit.
+1. Open the page, tap **Start camera** and film the `<name>.html` slideshow. The order does not matter, and a counter shows the progress.
+2. If packets are missing, "copy" next to "Missing" gives a list such as `3,7-9`, to paste into the slideshow's "Packets" field.
+3. When everything is received, the page checks the size and the SHA-256, then offers the download.
+4. For an encrypted archive, there are two options:
+   - **download the encrypted `.zip`**, to open later with a ZIP app;
+   - **decrypt on the spot** by entering the password. A wrong password is reported and nothing is produced.
 
-Autres points :
-- **Décodeur.** La page utilise le détecteur QR natif du navigateur. S'il n'existe pas (Chrome Windows, Firefox…), un décodeur intégré prend le relais sans rien changer à l'écran.
-- **Reprise.** La progression est conservée si la page est rechargée. « Réinitialiser » l'efface.
-- **Sans caméra.** « Importer des images » accepte des PNG, des captures d'écran ou `packets.txt`.
+Other points:
+- **Decoder.** The page uses the browser's native QR detector. If there is none (Chrome on Windows, Firefox…), a built-in decoder takes over without any visible change.
+- **Resume.** Progress is kept if the page is reloaded. "Reset" clears it.
+- **Without a camera.** "Import images" accepts PNGs, screenshots or `packets.txt`.
 
-**Accès à la caméra.** Les navigateurs ne l'autorisent que sur une page « sécurisée » :
-- Sur PC (webcam), ouvrir le fichier directement dans Chrome, Edge ou Firefox suffit.
-- Sur téléphone, la page doit être servie en HTTPS. N'importe quel hébergement statique convient : la page ne contient aucune donnée.
+**Camera access.** Browsers only allow it on a "secure" page:
+- On a PC (webcam), opening the file directly in Chrome, Edge or Firefox is enough.
+- On a phone, the page must be served over HTTPS. Any static hosting will do: the page contains no data.
 
-## Reconstruction : algorithme (pour une autre application)
+## Reconstruction: algorithm (for another app)
 
-1. Scanner en continu. Pour chaque texte lu commençant par `QRF1:`, découper sur les 5 premiers `:`.
-2. Décoder `DONNEES` en Base45 et vérifier le CRC-32 (rejeter le paquet sinon).
-3. Ranger le paquet par `ID` puis `INDEX`, en ignorant les doublons. Afficher la progression `reçus / TOTAL`, et la liste des index manquants à rejouer dans le HTML.
-4. Une fois les `TOTAL` paquets reçus : concaténer les paquets 1 à TOTAL-1 dans l'ordre, décompresser en GZip si `encoding = gzip`, puis vérifier la taille et le SHA-256 du manifeste.
-5. Enregistrer le fichier sous `name`.
+1. Scan continuously. For each text read that starts with `QRF1:`, split on the first 5 `:`.
+2. Decode `DATA` from Base45 and check the CRC-32 (reject the packet otherwise).
+3. Store the packet by `ID` then `INDEX`, ignoring duplicates. Show the progress `received / TOTAL`, and the list of missing indexes to replay in the HTML.
+4. Once all `TOTAL` packets are received: concatenate packets 1 to TOTAL-1 in order, GZip-decompress if `encoding = gzip`, then check the size and the SHA-256 from the manifest.
+5. Save the file as `name`.
 
-Décodage Base45 : on lit le texte par groupes de 3 caractères `c d e`, avec `n = c + d×45 + e×2025` (valeurs dans l'alphabet `0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:`), ce qui donne 2 octets `n >> 8` puis `n & 0xFF`. Un groupe final de 2 caractères `c d` donne 1 octet `c + d×45`.
+Base45 decoding: read the text in groups of 3 characters `c d e`, with `n = c + d×45 + e×2025` (values in the alphabet `0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:`), which gives 2 bytes `n >> 8` then `n & 0xFF`. A final group of 2 characters `c d` gives 1 byte `c + d×45`.
 
-## Ordres de grandeur
+## Orders of magnitude
 
-Avec les réglages par défaut (500 octets par paquet, niveau M), on obtient des QR version 18 (89×89 modules), soit environ 2 paquets par Ko de charge. Sous PowerShell 7, un fichier de 40 Ko donne 81 QR en 10 secondes environ, GIF compris. Windows PowerShell 5.1 est plus lent, compter quelques fois plus.
+With the default settings (500 bytes per packet, level M), you get version 18 QR codes (89×89 modules), i.e. about 2 packets per KB of payload. Under PowerShell 7, a 40 KB file gives 81 QR codes in about 10 seconds, GIF included. Windows PowerShell 5.1 is slower, expect a few times longer.
