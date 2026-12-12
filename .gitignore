@@ -1,15 +1,15 @@
-# Sorties générées par le script (peuvent contenir des données chiffrées de vos fichiers)
+# Script outputs (may contain encrypted data from your files)
 QR_Output/
 packets.txt
 manifest.json
 *.zip
 
-# Système / éditeurs
+# OS / editors
 Thumbs.db
 desktop.ini
 .DS_Store
 .vscode/
 *.swp
 
-# Fichiers de test en clair
+# Clear-text test files
 secret.txt

@@ -1,88 +1,88 @@
 # qr-code-file-transfer
 
-Transférer un fichier d'un appareil à un autre **uniquement par l'image** : le fichier est chiffré, découpé en une série de QR codes affichés à l'écran, puis reconstitué en les filmant avec un téléphone ou une webcam. Aucun réseau, aucun câble, aucune clé USB.
+Transfer a file from one device to another **using images only**: the file is encrypted, split into a series of QR codes shown on screen, then rebuilt by filming them with a phone or a webcam. No network, no cable, no USB stick.
 
-- **`ConvertTo-QRCodes.ps1`** : script 100 % PowerShell natif (Windows PowerShell 5.1 ou PowerShell 7+), sans module, sans DLL, sans appel réseau. Le fichier est toujours chiffré en AES-256 avant d'être découpé.
-- **`Reconstruction.html`** : page autonome qui lit les QR codes et reconstitue le fichier. Elle est en ligne ici : **https://psymon3.github.io/qr-code-file-transfer/Reconstruction.html**
-- **`FORMAT.md`** : description technique complète (format des paquets, chiffrement, algorithme de reconstruction).
+- **`ConvertTo-QRCodes.ps1`**: 100 % native PowerShell script (Windows PowerShell 5.1 or PowerShell 7+), with no module, no DLL and no network call. The file is always encrypted with AES-256 before being split.
+- **`Reconstruction.html`**: standalone page that reads the QR codes and rebuilds the file. It is online here: **https://psymon3.github.io/qr-code-file-transfer/Reconstruction.html**
+- **`FORMAT.md`**: full technical description (packet format, encryption, reconstruction algorithm).
 
-## Tutoriel
+## Tutorial
 
-### 1. Sur l'ordinateur source : générer les QR codes
+### 1. On the source computer: generate the QR codes
 
-Téléchargez `ConvertTo-QRCodes.ps1` (bouton **Code → Download ZIP**, ou `git clone`), ouvrez PowerShell dans son dossier, puis lancez :
+Download `ConvertTo-QRCodes.ps1` (**Code → Download ZIP** button, or `git clone`), open PowerShell in its folder, then run:
 
 ```powershell
-.\ConvertTo-QRCodes.ps1 -Path C:\chemin\vers\mon-fichier.pdf
+.\ConvertTo-QRCodes.ps1 -Path C:\path\to\my-file.pdf
 ```
 
-Si Windows bloque l'exécution du script :
+If Windows blocks the script from running:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\ConvertTo-QRCodes.ps1 -Path C:\chemin\vers\mon-fichier.pdf
+powershell -ExecutionPolicy Bypass -File .\ConvertTo-QRCodes.ps1 -Path C:\path\to\my-file.pdf
 ```
 
-Le script demande un **mot de passe** deux fois (saisie masquée). Choisissez une phrase de passe longue : c'est elle qui protège le fichier.
+The script asks for a **password** twice (masked input). Pick a long passphrase: it is what protects the file.
 
-Le résultat est écrit dans `QR_Output\<nom>_<ID>\` à côté du script :
+The result is written to `QR_Output\<name>_<ID>\` next to the script:
 
-| Fichier | Usage |
+| File | Use |
 |---|---|
-| `<nom>.html` | **Diaporama des QR codes, à utiliser pour le transfert** |
-| `<nom>.gif` | Le même diaporama en GIF animé |
-| `packet_0000.png`, … | Un PNG par QR code |
-| `packets.txt`, `manifest.json` | Contenu texte des QR et manifeste, pour le débogage |
+| `<name>.html` | **QR code slideshow, to use for the transfer** |
+| `<name>.gif` | The same slideshow as an animated GIF |
+| `packet_0000.png`, … | One PNG per QR code |
+| `packets.txt`, `manifest.json` | Text content of the QR codes and manifest, for debugging |
 
-### 2. Afficher le diaporama
+### 2. Show the slideshow
 
-Ouvrez `<nom>.html` dans un navigateur sur l'ordinateur source, de préférence en plein écran (touche **F**).
+Open `<name>.html` in a browser on the source computer, preferably in full screen (**F** key).
 
-| Touche / contrôle | Effet |
+| Key / control | Effect |
 |---|---|
-| Espace | Pause / lecture |
-| ← → | QR précédent / suivant |
-| F | Plein écran |
-| Délai | Durée d'affichage de chaque QR |
-| Paquets | Rejouer seulement certains QR, par exemple `3,7-9` |
+| Space | Pause / play |
+| ← → | Previous / next QR code |
+| F | Full screen |
+| Delay | How long each QR code is shown |
+| Packets | Replay only some QR codes, for example `3,7-9` |
 
-### 3. Sur l'appareil de destination : reconstituer le fichier
+### 3. On the destination device: rebuild the file
 
-1. Ouvrez **https://psymon3.github.io/qr-code-file-transfer/Reconstruction.html** sur le téléphone (ou ouvrez `Reconstruction.html` en local sur un PC équipé d'une webcam).
-2. Appuyez sur **Démarrer la caméra** et filmez le diaporama. L'ordre n'a pas d'importance, un compteur montre la progression.
-3. S'il manque des paquets, touchez **copier** à côté de « Manquants », puis collez la liste dans le champ **Paquets** du diaporama pour ne rejouer que ceux-là.
-4. Une fois tous les paquets reçus, la page vérifie la taille et l'empreinte SHA-256, puis vous propose :
-   - **Déchiffrer** sur place en saisissant le mot de passe, pour récupérer directement le fichier d'origine ;
-   - ou **télécharger le `.zip` chiffré**, à ouvrir ensuite avec 7-Zip, WinRAR, PeaZip ou ZArchiver (Android). L'Explorateur Windows ne sait pas ouvrir ce type d'archive.
+1. Open **https://psymon3.github.io/qr-code-file-transfer/Reconstruction.html** on the phone (or open `Reconstruction.html` locally on a PC with a webcam).
+2. Tap **Start camera** and film the slideshow. The order does not matter, and a counter shows the progress.
+3. If packets are missing, tap **copy** next to "Missing", then paste the list into the slideshow's **Packets** field to replay only those.
+4. Once all packets are received, the page checks the size and the SHA-256 hash, then offers to:
+   - **Decrypt** on the spot by entering the password, to get the original file directly;
+   - or **download the encrypted `.zip`**, to open later with 7-Zip, WinRAR, PeaZip or ZArchiver (Android). Windows File Explorer cannot open this type of archive.
 
-La progression est conservée si la page est rechargée ; **Réinitialiser** l'efface. Sans caméra, **Importer des images** accepte les PNG, des captures d'écran ou `packets.txt`.
+Progress is kept if the page is reloaded; **Reset** clears it. Without a camera, **Import images** accepts PNGs, screenshots or `packets.txt`.
 
-La page ne contient aucune donnée et n'envoie rien sur le réseau : tout se passe dans le navigateur. L'adresse en HTTPS sert uniquement à autoriser l'accès à la caméra sur téléphone.
+The page contains no data and sends nothing over the network: everything happens in the browser. The HTTPS address is only there to allow camera access on phones.
 
-## Réglages utiles
+## Useful settings
 
 ```powershell
-# QR moins denses (plus faciles à lire), plus de correction d'erreur, diaporama HTML seulement
+# Less dense QR codes (easier to read), more error correction, HTML slideshow only
 .\ConvertTo-QRCodes.ps1 -Path .\photo.jpg -ChunkSize 300 -ErrorCorrection Q -Format Html
 ```
 
-| Paramètre | Défaut | Rôle |
+| Parameter | Default | Role |
 |---|---|---|
-| `-ChunkSize` | 500 | Octets par QR : plus petit = QR plus faciles à lire mais plus nombreux |
-| `-ErrorCorrection` | M | L, M, Q ou H (7 / 15 / 25 / 30 % de redondance) |
-| `-FrameDelayMs` | 800 | Durée d'affichage de chaque QR |
-| `-Format` | Png, Gif, Html | Sorties à produire |
-| `-OutputDirectory` | `QR_Output\<nom>_<ID>` | Dossier de sortie |
+| `-ChunkSize` | 500 | Bytes per QR code: smaller = easier to read but more QR codes |
+| `-ErrorCorrection` | M | L, M, Q or H (7 / 15 / 25 / 30 % redundancy) |
+| `-FrameDelayMs` | 800 | How long each QR code is shown |
+| `-Format` | Png, Gif, Html | Outputs to produce |
+| `-OutputDirectory` | `QR_Output\<name>_<ID>` | Output folder |
 
-La liste complète est dans [FORMAT.md](FORMAT.md). Ordre de grandeur : environ 2 QR par Ko avec les réglages par défaut.
+The full list is in [FORMAT.md](FORMAT.md). Rule of thumb: about 2 QR codes per KB with the default settings.
 
-**Conseils de lecture** : augmentez la luminosité de l'écran source, évitez les reflets, et si la caméra peine, réduisez `-ChunkSize` ou allongez le délai.
+**Reading tips**: turn up the source screen's brightness, avoid reflections, and if the camera struggles, reduce `-ChunkSize` or lengthen the delay.
 
-## Sécurité
+## Security
 
-- Chiffrement ZIP AES-256 (WinZip AE-2), clé dérivée du mot de passe par PBKDF2-HMAC-SHA1 (1000 itérations, imposé par le format) : **utilisez une phrase de passe longue**.
-- Le fichier n'est jamais écrit en clair sur le disque par le script ; les QR ne contiennent que l'archive chiffrée.
-- Comme dans toute archive ZIP chiffrée, **le nom du fichier et sa taille restent visibles**.
+- ZIP AES-256 encryption (WinZip AE-2), key derived from the password with PBKDF2-HMAC-SHA1 (1000 iterations, mandated by the format): **use a long passphrase**.
+- The script never writes the file in clear text to disk; the QR codes only contain the encrypted archive.
+- As with any encrypted ZIP archive, **the file name and its size remain visible**.
 
-## Licence
+## License
 
-MIT, voir [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).
