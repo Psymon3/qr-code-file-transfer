@@ -62,7 +62,7 @@
         Its key derivation is fixed by the format (PBKDF2-HMAC-SHA1, 1000 iterations).
     Gcm: stronger mode, AES-256-GCM with a key derived by PBKDF2-HMAC-SHA256 (600 000 iterations
         by default). The original file name is encrypted too. The result (.qrfe) can only be
-        decrypted by Reconstruction.html (which uses the browser's WebCrypto).
+        decrypted by qr-codes-to-file.html (which uses the browser's WebCrypto).
 
 .PARAMETER KdfIterations
     PBKDF2 iterations for -Encryption Gcm (default 600000, minimum 100000).
@@ -80,18 +80,18 @@
     (e.g. 250) so that each QR code stays readable from a distance.
 
 .EXAMPLE
-    .\ConvertTo-QRCodes.ps1 -Path .\secret.txt
+    .\file-to-qr-codes.ps1 -Path .\secret.txt
     Asks for a password and transfers archive-secret.zip (which contains secret.txt), an AES-256 encrypted archive.
 
 .EXAMPLE
-    .\ConvertTo-QRCodes.ps1 -Path C:\temp\photo.jpg -ChunkSize 300 -ErrorCorrection Q -Format Html
+    .\file-to-qr-codes.ps1 -Path C:\temp\photo.jpg -ChunkSize 300 -ErrorCorrection Q -Format Html
 
 .EXAMPLE
-    .\ConvertTo-QRCodes.ps1 -Path .\secret.txt -OutputName perso-myarchive.zip
+    .\file-to-qr-codes.ps1 -Path .\secret.txt -OutputName perso-myarchive.zip
     Transfers perso-myarchive.zip, which contains secret.txt.
 
 .EXAMPLE
-    .\ConvertTo-QRCodes.ps1 -Path .\secret.txt -Encryption Gcm -QrPerScreen 4 -ChunkSize 250
+    .\file-to-qr-codes.ps1 -Path .\secret.txt -Encryption Gcm -QrPerScreen 4 -ChunkSize 250
     AES-256-GCM encryption (file name hidden too), 4 QR codes per screen in the slideshow.
 #>
 #Requires -Version 5.1

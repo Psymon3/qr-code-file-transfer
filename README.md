@@ -2,25 +2,26 @@
 
 Transfer a file from one device to another **using images only**: the file is encrypted, split into a series of QR codes shown on screen, then rebuilt by filming them with a phone or a webcam. No network, no cable, no USB stick.
 
-- **`ConvertTo-QRCodes.ps1`**: 100 % native PowerShell script (Windows PowerShell 5.1 or PowerShell 7+), with no module, no DLL and no network call. The file is always encrypted with AES-256 before being split.
-- **`Reconstruction.html`**: standalone page that reads the QR codes and rebuilds the file. It is online here: **https://psymon3.github.io/qr-code-file-transfer/Reconstruction.html**
-- Development version (branch `dev`), for testing changes before they reach `main`: **https://psymon3.github.io/qr-code-file-transfer/dev/Reconstruction.html**
+- **`file-to-qr-codes.ps1`**: 100 % native PowerShell script (Windows PowerShell 5.1 or PowerShell 7+), with no module, no DLL and no network call. The file is always encrypted with AES-256 before being split.
+- **`qr-codes-to-file.html`**: standalone page that reads the QR codes and rebuilds the file. It is online here: **https://psymon3.github.io/qr-code-file-transfer/qr-codes-to-file.html**
+- Development version (branch `dev`), for testing changes before they reach `main`: **https://psymon3.github.io/qr-code-file-transfer/dev/qr-codes-to-file.html**
+- `Reconstruction.html` only redirects to `qr-codes-to-file.html`, so old links and bookmarks keep working.
 - **`FORMAT.md`**: full technical description (packet format, encryption, reconstruction algorithm).
 
 ## Tutorial
 
 ### 1. On the source computer: generate the QR codes
 
-Download `ConvertTo-QRCodes.ps1` (**Code → Download ZIP** button, or `git clone`), open PowerShell in its folder, then run:
+Download `file-to-qr-codes.ps1` (**Code → Download ZIP** button, or `git clone`), open PowerShell in its folder, then run:
 
 ```powershell
-.\ConvertTo-QRCodes.ps1 -Path C:\path\to\my-file.pdf
+.\file-to-qr-codes.ps1 -Path C:\path\to\my-file.pdf
 ```
 
 If Windows blocks the script from running:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\ConvertTo-QRCodes.ps1 -Path C:\path\to\my-file.pdf
+powershell -ExecutionPolicy Bypass -File .\file-to-qr-codes.ps1 -Path C:\path\to\my-file.pdf
 ```
 
 The script asks for a **password** twice (masked input). Pick a long passphrase: it is what protects the file.
@@ -49,7 +50,7 @@ Open `<name>.html` in a browser on the source computer, preferably in full scree
 
 ### 3. On the destination device: rebuild the file
 
-1. Open **https://psymon3.github.io/qr-code-file-transfer/Reconstruction.html** on the phone (or open `Reconstruction.html` locally on a PC with a webcam).
+1. Open **https://psymon3.github.io/qr-code-file-transfer/qr-codes-to-file.html** on the phone (or open `qr-codes-to-file.html` locally on a PC with a webcam).
 2. Tap **Start camera** and film the slideshow. The order does not matter, and a counter shows the progress.
 3. If packets are missing, tap **copy** next to "Missing", then paste the list into the slideshow's **Packets** field to replay only those.
 4. Once all packets are received, the page checks the size and the SHA-256 hash, then offers to:
@@ -64,13 +65,13 @@ The page contains no data and sends nothing over the network: everything happens
 
 ```powershell
 # Less dense QR codes (easier to read), more error correction, HTML slideshow only
-.\ConvertTo-QRCodes.ps1 -Path .\photo.jpg -ChunkSize 300 -ErrorCorrection Q -Format Html
+.\file-to-qr-codes.ps1 -Path .\photo.jpg -ChunkSize 300 -ErrorCorrection Q -Format Html
 
 # Custom archive name: transfers perso-myarchive.zip, which contains secret.txt
-.\ConvertTo-QRCodes.ps1 -Path .\secret.txt -OutputName perso-myarchive.zip
+.\file-to-qr-codes.ps1 -Path .\secret.txt -OutputName perso-myarchive.zip
 
 # Stronger encryption, 4 QR codes per screen (smaller packets so they stay readable)
-.\ConvertTo-QRCodes.ps1 -Path .\secret.txt -Encryption Gcm -QrPerScreen 4 -ChunkSize 250
+.\file-to-qr-codes.ps1 -Path .\secret.txt -Encryption Gcm -QrPerScreen 4 -ChunkSize 250
 ```
 
 | Parameter | Default | Role |
