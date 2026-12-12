@@ -76,7 +76,7 @@ The page contains no data and sends nothing over the network: everything happens
 |---|---|---|
 | `-ChunkSize` | 500 | Bytes per QR code: smaller = easier to read but more QR codes |
 | `-ErrorCorrection` | M | L, M, Q or H (7 / 15 / 25 / 30 % redundancy) |
-| `-FrameDelayMs` | 800 | How long each QR code is shown |
+| `-FrameDelayMs` | 500 | How long each QR code is shown |
 | `-Format` | Png, Gif, Html | Outputs to produce |
 | `-OutputDirectory` | `QR_Output\<name>_<ID>` | Output folder |
 | `-OutputName` | `archive-<name>.zip` | Name of the transferred archive, e.g. `perso-myarchive.zip` |

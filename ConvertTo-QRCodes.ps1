@@ -51,7 +51,7 @@
     Outputs to produce: Png, Gif, Html (default: all three).
 
 .PARAMETER FrameDelayMs
-    How long each QR code is shown in the GIF and the HTML slideshow (default 800 ms).
+    How long each QR code is shown in the GIF and the HTML slideshow (default 500 ms).
 
 .PARAMETER Password
     Optional, for automated use: password as a SecureString.
@@ -124,7 +124,7 @@ param(
     [string[]]$Format = @('Png', 'Gif', 'Html'),
 
     [ValidateRange(20, 60000)]
-    [int]$FrameDelayMs = 800,
+    [int]$FrameDelayMs = 500,
 
     [System.Security.SecureString]$Password,
 
@@ -918,7 +918,7 @@ function show(){var k=n(),shown=[];
     (list.length<F.length?'  ('+(pos+1)+'/'+list.length+')':'');}
 function step(d){pos=(pos+d*n()+list.length*n())%list.length;show();}
 function schedule(){clearInterval(timer);timer=null;
-  if(playing)timer=setInterval(function(){step(1);},Math.max(50,+delay.value||800));
+  if(playing)timer=setInterval(function(){step(1);},Math.max(50,+delay.value||500));
   play.textContent=playing?'Pause':'Play';}
 function toggle(){playing=!playing;schedule();}
 document.getElementById('prev').onclick=function(){step(-1);};
