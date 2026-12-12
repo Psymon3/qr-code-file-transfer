@@ -27,7 +27,7 @@ If running scripts is blocked: `powershell -ExecutionPolicy Bypass -File .\Conve
 | `-GifModuleSize` | 4 | Pixels per module in the GIF |
 | `-Border` | 4 | White margin, in modules |
 | `-Format` | Png, Gif, Html | Outputs to produce |
-| `-FrameDelayMs` | 500 | How long each QR code is shown (GIF and HTML) |
+| `-FrameDelayMs` | 800 | How long each QR code is shown (GIF and HTML) |
 | `-Password` | (prompted on the keyboard) | Optional: password as a `SecureString`, for automated use |
 | `-Encryption` | Zip | `Zip` (AES-256 ZIP, opens with 7-Zip) or `Gcm` (AES-256-GCM, stronger, decrypted by the reconstruction page only) |
 | `-KdfIterations` | 600000 | PBKDF2-SHA256 iterations for `-Encryption Gcm` |
