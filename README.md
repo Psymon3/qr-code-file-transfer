@@ -2,6 +2,8 @@
 
 Transfer a file from one device to another **using images only**: the file is encrypted, split into a series of QR codes shown on screen, then rebuilt by filming them with a phone or a webcam. No network, no cable, no USB stick.
 
+> **100 % offline, by design.** Nothing in this project ever touches the network: the PowerShell script, the reconstruction page and the slideshow it generates run entirely on your own devices, and your file (encrypted or not) is never sent anywhere. See [Offline by design](#offline-by-design).
+
 - **`file-to-qr-codes.ps1`**: 100 % native PowerShell script (Windows PowerShell 5.1 or PowerShell 7+), with no module, no DLL and no network call. The file is always encrypted with AES-256 before being split.
 - **`qr-codes-to-file.html`**: standalone page that reads the QR codes and rebuilds the file. It is online here: **https://psymon3.github.io/qr-code-file-transfer/qr-codes-to-file.html**
 - Development version (branch `dev`), for testing changes before they reach `main`: **https://psymon3.github.io/qr-code-file-transfer/dev/qr-codes-to-file.html**
@@ -92,6 +94,29 @@ The page contains no data and sends nothing over the network: everything happens
 The full list is in [FORMAT.md](FORMAT.md). Rule of thumb: about 2 QR codes per KB with the default settings.
 
 **Reading tips**: turn up the source screen's brightness, avoid reflections, and if the camera struggles, reduce `-ChunkSize` or lengthen the delay.
+
+## Offline by design
+
+This is one of the main reasons the project exists: the file goes from one screen to one camera, and **nothing is ever sent over the network**, at any step.
+
+**The PowerShell script (`file-to-qr-codes.ps1`)**
+- Uses only PowerShell and the .NET classes built into Windows: no module to install, no DLL, no `Add-Type`, no external tool.
+- Makes no network call: no `Invoke-WebRequest`, `Invoke-RestMethod`, `WebClient`, `HttpClient`, socket or DNS lookup. There is not a single URL in the script.
+- Encryption, QR encoding, PNG and GIF writing are all implemented in the script itself and run on your machine. The only files it writes are the outputs, in the folder you chose.
+
+**The reconstruction page (`qr-codes-to-file.html`)**
+- A single self-contained HTML file: all the JavaScript (QR decoder, decryption) and CSS are inline. No CDN, no external script, font, image or stylesheet.
+- Locked by a strict Content-Security-Policy: `default-src 'none'; connect-src 'none'; worker-src 'none'; frame-src 'none'; form-action 'none'`, with images and video limited to local `data:`, `blob:` and the camera stream. Even if code tried, the browser would block any `fetch`, XHR, WebSocket, beacon or external request.
+- Decryption uses the browser's built-in WebCrypto. The camera stream, the packets and the rebuilt file stay in the page; received packets are kept only in the browser's local storage (IndexedDB) so a reload doesn't lose progress, and **Reset** clears them.
+
+**The generated slideshow (`<name>.html`)**
+- Also self-contained (QR images embedded as `data:` URIs) and locked by the same kind of CSP (`default-src 'none'`), so it can't load or send anything either.
+
+**About the online copy**
+- https://psymon3.github.io/qr-code-file-transfer/qr-codes-to-file.html is plain static hosting on GitHub Pages: the page is downloaded once, like any web page, then works without the network. HTTPS is only there because phones allow the camera on secure pages.
+- You don't have to use it: save `qr-codes-to-file.html` on the device (or open the copy from this repository) and it works the same way with the network turned off, in airplane mode.
+
+**How it was checked**: the page and a generated slideshow were opened in a browser with every request logged, while importing packets and decrypting a GCM transfer end to end. The only request was the page file itself (plus local `blob:` URLs for the imported images); the rebuilt file matched the original byte for byte.
 
 ## Security
 
