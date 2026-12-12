@@ -79,6 +79,17 @@
     animated GIF (1, 2 or 4, default 1). Can also be changed in the HTML slideshow itself. With 2 or 4, use a smaller -ChunkSize
     (e.g. 250) so that each QR code stays readable from a distance.
 
+.PARAMETER Quick
+    Only creates the animated GIF, directly in the current folder: no QR_Output\<name>_<ID> folder,
+    no PNG, no HTML, no packets.txt / manifest.json. The other options (-Encryption, -OutputName,
+    -QrPerScreen, -ChunkSize...) still apply. -Format is ignored. If a GIF with the same name already
+    exists, the new one gets the series ID appended instead of replacing it.
+    -OutputDirectory can still be given to put the GIF somewhere else.
+
+.EXAMPLE
+    .\file-to-qr-codes.ps1 -Path .\secret.txt -Quick
+    Asks for a password and only writes archive-secret.gif in the current folder.
+
 .EXAMPLE
     .\file-to-qr-codes.ps1 -Path .\secret.txt
     Asks for a password and transfers archive-secret.zip (which contains secret.txt), an AES-256 encrypted archive.
@@ -137,7 +148,9 @@ param(
     [string]$OutputName,
 
     [ValidateSet(1, 2, 4)]
-    [int]$QrPerScreen = 1
+    [int]$QrPerScreen = 1,
+
+    [switch]$Quick
 )
 
 Set-StrictMode -Version Latest
@@ -1325,7 +1338,12 @@ Write-Host "Packets      : $total (1 manifest + $dataPackets data packets of up 
 Write-Host "QR code      : version $ver-$ErrorCorrection, $n x $n modules"
 
 # Output folder
-if (-not $OutputDirectory) {
+if ($Quick) {
+    # Quick mode: GIF only, in the current folder (or -OutputDirectory if given)
+    $Format = @('Gif')
+    if (-not $OutputDirectory) { $OutputDirectory = (Get-Location).Path }
+}
+elseif (-not $OutputDirectory) {
     $root = $PSScriptRoot
     if (-not $root) { $root = (Get-Location).Path }
     $OutputDirectory = Join-Path $root (Join-Path 'QR_Output' "${outBase}_$fileId")
@@ -1358,8 +1376,10 @@ for ($i = 0; $i -lt $total; $i++) {
 Write-Progress -Activity 'Generating QR codes' -Completed
 
 # Side files: readable manifest and raw text of each QR code (useful for testing the app)
-[System.IO.File]::WriteAllText((Join-Path $OutputDirectory 'manifest.json'), $manifestJson, $utf8)
-[System.IO.File]::WriteAllLines((Join-Path $OutputDirectory 'packets.txt'), $frames.ToArray(), $utf8)
+if (-not $Quick) {
+    [System.IO.File]::WriteAllText((Join-Path $OutputDirectory 'manifest.json'), $manifestJson, $utf8)
+    [System.IO.File]::WriteAllLines((Join-Path $OutputDirectory 'packets.txt'), $frames.ToArray(), $utf8)
+}
 
 if ($wantHtml) {
     $enc = { param($s) [System.Net.WebUtility]::HtmlEncode($s) }
@@ -1376,8 +1396,12 @@ if ($wantHtml) {
     $htmlPath = Join-Path $OutputDirectory "$outBase.html"
     [System.IO.File]::WriteAllText($htmlPath, $html, $utf8)
 }
+$gifPath = $null
 if ($wantGif) {
-    $gifPath = Join-Path $OutputDirectory "$outBase.gif"
+    $gifName = "$outBase.gif"
+    # In quick mode the GIF lands next to the user's own files: never replace an existing one
+    if ($Quick -and (Test-Path -LiteralPath (Join-Path $OutputDirectory $gifName))) { $gifName = "${outBase}_$fileId.gif" }
+    $gifPath = Join-Path $OutputDirectory $gifName
     Write-QrGif $gifPath $matrices $n $GifModuleSize $Border $FrameDelayMs $QrPerScreen
 }
 
@@ -1385,9 +1409,9 @@ $swTotal.Stop()
 Write-Host ''
 Write-Host "Done in $([Math]::Round($swTotal.Elapsed.TotalSeconds, 1)) s -> $OutputDirectory" -ForegroundColor Green
 if ($wantPng)  { Write-Host "  PNG  : packet_$('0' * $pad).png ... ($total images)" }
-if ($wantGif)  { Write-Host "  GIF  : $outBase.gif" }
+if ($wantGif)  { Write-Host "  GIF  : $gifName" }
 if ($wantHtml) { Write-Host "  HTML : $outBase.html (open in a browser, full screen with F)" }
-Write-Host "  Text : packets.txt, manifest.json"
+if (-not $Quick) { Write-Host "  Text : packets.txt, manifest.json" }
 
 [pscustomobject]@{
     FileId          = $fileId
@@ -1397,4 +1421,5 @@ Write-Host "  Text : packets.txt, manifest.json"
     Container       = $container
     ArchiveName     = $displayName
     OutputDirectory = $OutputDirectory
+    GifPath         = $gifPath
 }

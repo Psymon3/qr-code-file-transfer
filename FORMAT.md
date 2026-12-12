@@ -33,6 +33,7 @@ If running scripts is blocked: `powershell -ExecutionPolicy Bypass -File .\file-
 | `-KdfIterations` | 600000 | PBKDF2-SHA256 iterations for `-Encryption Gcm` |
 | `-OutputName` | `archive-<name>.zip` | Name of the transferred archive, e.g. `perso-myarchive.zip` (it still contains `secret.txt`) |
 | `-QrPerScreen` | 1 | QR codes shown at the same time in the HTML slideshow and in each GIF frame: 1, 2 or 4 |
+| `-Quick` | off | Only writes the animated GIF, in the current folder: no `QR_Output` folder, PNG, HTML or text files. Never replaces an existing GIF (adds the ID instead) |
 
 ## Encryption (always on)
 
