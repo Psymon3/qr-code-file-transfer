@@ -4,6 +4,7 @@ Transfer a file from one device to another **using images only**: the file is en
 
 - **`ConvertTo-QRCodes.ps1`**: 100 % native PowerShell script (Windows PowerShell 5.1 or PowerShell 7+), with no module, no DLL and no network call. The file is always encrypted with AES-256 before being split.
 - **`Reconstruction.html`**: standalone page that reads the QR codes and rebuilds the file. It is online here: **https://psymon3.github.io/qr-code-file-transfer/Reconstruction.html**
+- Development version (branch `dev`), for testing changes before they reach `main`: **https://psymon3.github.io/qr-code-file-transfer/dev/Reconstruction.html**
 - **`FORMAT.md`**: full technical description (packet format, encryption, reconstruction algorithm).
 
 ## Tutorial
