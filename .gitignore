@@ -1,0 +1,15 @@
+# Sorties générées par le script (peuvent contenir des données chiffrées de vos fichiers)
+QR_Output/
+packets.txt
+manifest.json
+*.zip
+
+# Système / éditeurs
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+*.swp
+
+# Fichiers de test en clair
+secret.txt
