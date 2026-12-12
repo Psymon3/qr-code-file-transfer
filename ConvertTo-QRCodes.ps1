@@ -57,12 +57,42 @@
     Optional, for automated use: password as a SecureString.
     Without this parameter, it is prompted for on the keyboard (masked and confirmed input).
 
+.PARAMETER Encryption
+    Zip (default): AES-256 ZIP archive (WinZip AE-2), opens with 7-Zip, WinRAR, ZArchiver...
+        Its key derivation is fixed by the format (PBKDF2-HMAC-SHA1, 1000 iterations).
+    Gcm: stronger mode, AES-256-GCM with a key derived by PBKDF2-HMAC-SHA256 (600 000 iterations
+        by default). The original file name is encrypted too. The result (.qrfe) can only be
+        decrypted by Reconstruction.html (which uses the browser's WebCrypto).
+
+.PARAMETER KdfIterations
+    PBKDF2 iterations for -Encryption Gcm (default 600000, minimum 100000).
+
+.PARAMETER OutputName
+    Name of the transferred archive, instead of archive-<name>.zip (or .qrfe), for example
+    perso-myarchive.zip. The extension (.zip or .qrfe) is added if it is missing. The original file
+    keeps its name inside the archive. The output folder, the HTML and the GIF are named after it,
+    so the original file name appears nowhere in the outputs (except, in Zip mode, in the archive's
+    own headers, as with any encrypted ZIP).
+
+.PARAMETER QrPerScreen
+    Number of QR codes shown at the same time in the HTML slideshow (1, 2 or 4, default 1).
+    Can also be changed in the slideshow itself. With 2 or 4, use a smaller -ChunkSize
+    (e.g. 250) so that each QR code stays readable from a distance.
+
 .EXAMPLE
     .\ConvertTo-QRCodes.ps1 -Path .\secret.txt
     Asks for a password and transfers archive-secret.zip (which contains secret.txt), an AES-256 encrypted archive.
 
 .EXAMPLE
     .\ConvertTo-QRCodes.ps1 -Path C:\temp\photo.jpg -ChunkSize 300 -ErrorCorrection Q -Format Html
+
+.EXAMPLE
+    .\ConvertTo-QRCodes.ps1 -Path .\secret.txt -OutputName perso-myarchive.zip
+    Transfers perso-myarchive.zip, which contains secret.txt.
+
+.EXAMPLE
+    .\ConvertTo-QRCodes.ps1 -Path .\secret.txt -Encryption Gcm -QrPerScreen 4 -ChunkSize 250
+    AES-256-GCM encryption (file name hidden too), 4 QR codes per screen in the slideshow.
 #>
 #Requires -Version 5.1
 [CmdletBinding()]
@@ -96,7 +126,18 @@ param(
     [ValidateRange(20, 60000)]
     [int]$FrameDelayMs = 800,
 
-    [System.Security.SecureString]$Password
+    [System.Security.SecureString]$Password,
+
+    [ValidateSet('Zip', 'Gcm')]
+    [string]$Encryption = 'Zip',
+
+    [ValidateRange(100000, 100000000)]
+    [int]$KdfIterations = 600000,
+
+    [string]$OutputName,
+
+    [ValidateSet(1, 2, 4)]
+    [int]$QrPerScreen = 1
 )
 
 Set-StrictMode -Version Latest
@@ -782,12 +823,14 @@ $script:HtmlTemplate = @'
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>QR &#8211; __NAME__</title>
 <style>
 html,body{margin:0;height:100%;background:#fff;color:#222;font-family:"Segoe UI",Arial,sans-serif}
 #wrap{display:flex;flex-direction:column;height:100%}
-#stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px;box-sizing:border-box}
-#qr{height:100%;width:100%;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges}
+#stage{flex:1;min-height:0;display:grid;gap:8px;padding:8px;box-sizing:border-box;place-content:center}
+#stage img{min-width:0;min-height:0;height:100%;width:100%;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges}
+#stage img.off{visibility:hidden}
 #bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-top:1px solid #ddd;font-size:14px}
 #count{font-weight:600;font-size:16px;min-width:11em}
 button{font:inherit;padding:4px 12px;cursor:pointer}
@@ -799,12 +842,13 @@ input{font:inherit}
 </head>
 <body>
 <div id="wrap">
-  <div id="stage"><img id="qr" alt="QR code"></div>
+  <div id="stage"></div>
   <div id="bar">
     <span id="count"></span>
     <button id="prev" title="Left arrow">&#9664;</button>
     <button id="play" title="Space">Pause</button>
     <button id="next" title="Right arrow">&#9654;</button>
+    <label>Per screen <select id="per"><option>1</option><option>2</option><option>4</option></select></label>
     <label>Delay <input id="delay" type="number" min="50" max="60000" step="50" value="__DELAY__"> ms</label>
     <label>Packets <input id="only" type="text" placeholder="all (e.g. 0,3,7-9)"></label>
     <button id="fs" title="F">Full screen</button>
@@ -815,19 +859,31 @@ input{font:inherit}
 var F=[
 __FRAMES__
 ];
-var list=[],pos=0,timer=null,playing=true;
-var img=document.getElementById('qr'),cnt=document.getElementById('count'),
+var list=[],pos=0,timer=null,playing=true,imgs=[];
+var stage=document.getElementById('stage'),cnt=document.getElementById('count'),
     delay=document.getElementById('delay'),only=document.getElementById('only'),
-    play=document.getElementById('play');
+    play=document.getElementById('play'),per=document.getElementById('per');
+per.value='__PERSCREEN__';
+function n(){return Math.max(1,Math.min(+per.value||1,list.length||1));}
+function layout(){var k=n(),wide=stage.clientWidth>=stage.clientHeight;
+  var c=k===1?1:k===2?(wide?2:1):2,r=Math.ceil(k/c);
+  var side=Math.max(20,Math.floor(Math.min((stage.clientWidth-16-8*(c-1))/c,(stage.clientHeight-16-8*(r-1))/r)));
+  stage.style.gridTemplateColumns='repeat('+c+','+side+'px)';stage.style.gridTemplateRows='repeat('+r+','+side+'px)';
+  while(imgs.length<k){var im=document.createElement('img');im.alt='QR code';stage.appendChild(im);imgs.push(im);}
+  while(imgs.length>k)stage.removeChild(imgs.pop());}
 function all(){var a=[];for(var i=0;i<F.length;i++)a.push(i);return a;}
 function parse(s){var r=[],seen={};s.split(/[,; ]+/).forEach(function(p){
   if(!p)return;var m=p.match(/^(\d+)(?:-(\d+))?$/);if(!m)return;
   var a=+m[1],b=m[2]===undefined?a:+m[2];if(a>b){var t=a;a=b;b=t;}
   for(var i=a;i<=b&&i<F.length;i++)if(!seen[i]){seen[i]=1;r.push(i);}});
   r.sort(function(x,y){return x-y;});return r.length?r:all();}
-function show(){var i=list[pos];img.src=F[i];
-  cnt.textContent='Packet '+i+' / '+(F.length-1)+(list.length<F.length?'  ('+(pos+1)+'/'+list.length+')':'');}
-function step(d){pos=(pos+d+list.length)%list.length;show();}
+function show(){var k=n(),shown=[];
+  for(var j=0;j<imgs.length;j++){var p=pos+j;
+    if(j<k&&(p<list.length||list.length>k)){var i=list[p%list.length];imgs[j].src=F[i];imgs[j].className='';shown.push(i);}
+    else imgs[j].className='off';}
+  cnt.textContent=(shown.length>1?'Packets '+shown.join(', '):'Packet '+shown[0])+' / '+(F.length-1)+
+    (list.length<F.length?'  ('+(pos+1)+'/'+list.length+')':'');}
+function step(d){pos=(pos+d*n()+list.length*n())%list.length;show();}
 function schedule(){clearInterval(timer);timer=null;
   if(playing)timer=setInterval(function(){step(1);},Math.max(50,+delay.value||800));
   play.textContent=playing?'Pause':'Play';}
@@ -836,14 +892,16 @@ document.getElementById('prev').onclick=function(){step(-1);};
 document.getElementById('next').onclick=function(){step(1);};
 play.onclick=toggle;
 delay.onchange=schedule;
-only.onchange=function(){list=parse(only.value);pos=0;show();schedule();};
+only.onchange=function(){list=parse(only.value);pos=0;layout();show();schedule();};
+per.onchange=function(){pos=0;layout();show();};
+window.addEventListener('resize',function(){layout();});
 document.getElementById('fs').onclick=function(){var e=document.documentElement;
   if(!document.fullscreenElement){if(e.requestFullscreen)e.requestFullscreen();}else document.exitFullscreen();};
 document.addEventListener('keydown',function(e){if(e.target.tagName==='INPUT')return;
   if(e.key===' '){toggle();e.preventDefault();}
   else if(e.key==='ArrowRight')step(1);else if(e.key==='ArrowLeft')step(-1);
   else if(e.key==='f'||e.key==='F')document.getElementById('fs').click();});
-list=all();show();schedule();
+list=all();layout();show();schedule();
 </script>
 </body>
 </html>
@@ -975,6 +1033,163 @@ function New-AesZip([byte[]]$Data, [string]$EntryName, [byte[]]$PasswordBytes, [
 }
 
 # =====================================================================================
+#  Stronger mode: AES-256-GCM, key derived by PBKDF2-HMAC-SHA256 (container "aes256-gcm")
+#    payload = "QRFE" | version 1 | iterations (uint32 BE) | salt (16) | nonce (12) | ciphertext | tag (16)
+#    The 37-byte header is authenticated as additional data (AAD).
+#    plaintext = name length (uint16 BE) | UTF-8 name | method (0 = stored, 8 = Deflate) | data
+#    PowerShell 7 uses the built-in AesGcm class. Windows PowerShell 5.1 (.NET Framework) has none:
+#    GCM is then computed here, from AES-ECB (counter mode) and a table-driven GHASH.
+# =====================================================================================
+
+# 128-bit values are handled as 4 x 32-bit words held in [long] (always positive: same behavior in 5.1 and 7).
+function New-GhashTables([byte[]]$H) {
+    # V[k] = H * x^k in GCM's bit-reflected field, for k = 0..127
+    $w0 = [long](([long]$H[0] -shl 24) -bor ([long]$H[1] -shl 16) -bor ([long]$H[2] -shl 8) -bor [long]$H[3])
+    $w1 = [long](([long]$H[4] -shl 24) -bor ([long]$H[5] -shl 16) -bor ([long]$H[6] -shl 8) -bor [long]$H[7])
+    $w2 = [long](([long]$H[8] -shl 24) -bor ([long]$H[9] -shl 16) -bor ([long]$H[10] -shl 8) -bor [long]$H[11])
+    $w3 = [long](([long]$H[12] -shl 24) -bor ([long]$H[13] -shl 16) -bor ([long]$H[14] -shl 8) -bor [long]$H[15])
+    $V = New-Object 'long[]' 512
+    for ($k = 0; $k -lt 128; $k++) {
+        $V[4 * $k] = $w0; $V[4 * $k + 1] = $w1; $V[4 * $k + 2] = $w2; $V[4 * $k + 3] = $w3
+        $lsb = $w3 -band 1
+        $w3 = ($w3 -shr 1) -bor (($w2 -band 1) -shl 31)
+        $w2 = ($w2 -shr 1) -bor (($w1 -band 1) -shl 31)
+        $w1 = ($w1 -shr 1) -bor (($w0 -band 1) -shl 31)
+        $w0 = $w0 -shr 1
+        if ($lsb) { $w0 = $w0 -bxor 3774873600L }
+    }
+    # T[(j*256 + b)*4 + w] = (byte b at position j) * H, built by linearity from V
+    $Tab = New-Object 'long[]' 16384
+    for ($j = 0; $j -lt 16; $j++) {
+        for ($t = 7; $t -ge 0; $t--) {
+            $bit = 128 -shr $t; $vk = 4 * (8 * $j + $t)
+            for ($b = $bit; $b -lt 2 * $bit; $b++) {
+                $dst = (($j -shl 8) + $b) * 4; $src = (($j -shl 8) + ($b - $bit)) * 4
+                $Tab[$dst] = $Tab[$src] -bxor $V[$vk]; $Tab[$dst + 1] = $Tab[$src + 1] -bxor $V[$vk + 1]
+                $Tab[$dst + 2] = $Tab[$src + 2] -bxor $V[$vk + 2]; $Tab[$dst + 3] = $Tab[$src + 3] -bxor $V[$vk + 3]
+            }
+        }
+    }
+    return ,$Tab
+}
+
+# GHASH over the given byte arrays (each zero-padded to 16 bytes), then the lengths block.
+function Get-Ghash([long[]]$Tab, [byte[]]$Aad, [byte[]]$Cipher) {
+    $y = [byte[]]::new(16)
+    foreach ($part in @($Aad, $Cipher)) {
+        $len = $part.Length
+        for ($o = 0; $o -lt $len; $o += 16) {
+            $n = [Math]::Min(16, $len - $o)
+            for ($i = 0; $i -lt $n; $i++) { $y[$i] = $y[$i] -bxor $part[$o + $i] }
+            $a = 0L; $b = 0L; $c = 0L; $d = 0L
+            for ($j = 0; $j -lt 16; $j++) {
+                $p = (($j -shl 8) + $y[$j]) * 4
+                $a = $a -bxor $Tab[$p]; $b = $b -bxor $Tab[$p + 1]; $c = $c -bxor $Tab[$p + 2]; $d = $d -bxor $Tab[$p + 3]
+            }
+            $y[0] = $a -shr 24; $y[1] = ($a -shr 16) -band 255; $y[2] = ($a -shr 8) -band 255; $y[3] = $a -band 255
+            $y[4] = $b -shr 24; $y[5] = ($b -shr 16) -band 255; $y[6] = ($b -shr 8) -band 255; $y[7] = $b -band 255
+            $y[8] = $c -shr 24; $y[9] = ($c -shr 16) -band 255; $y[10] = ($c -shr 8) -band 255; $y[11] = $c -band 255
+            $y[12] = $d -shr 24; $y[13] = ($d -shr 16) -band 255; $y[14] = ($d -shr 8) -band 255; $y[15] = $d -band 255
+        }
+    }
+    $lb = [byte[]]::new(16)
+    [long]$abits = [long]$Aad.Length * 8; [long]$cbits = [long]$Cipher.Length * 8
+    for ($i = 0; $i -lt 8; $i++) { $lb[7 - $i] = ($abits -shr (8 * $i)) -band 255; $lb[15 - $i] = ($cbits -shr (8 * $i)) -band 255 }
+    # last block: same multiplication as above
+    for ($i = 0; $i -lt 16; $i++) { $y[$i] = $y[$i] -bxor $lb[$i] }
+    $a = 0L; $b = 0L; $c = 0L; $d = 0L
+    for ($j = 0; $j -lt 16; $j++) {
+        $p = (($j -shl 8) + $y[$j]) * 4
+        $a = $a -bxor $Tab[$p]; $b = $b -bxor $Tab[$p + 1]; $c = $c -bxor $Tab[$p + 2]; $d = $d -bxor $Tab[$p + 3]
+    }
+    $out = [byte[]]::new(16)
+    $words = @($a, $b, $c, $d)
+    for ($w = 0; $w -lt 4; $w++) { for ($i = 0; $i -lt 4; $i++) { $out[4 * $w + $i] = ($words[$w] -shr (24 - 8 * $i)) -band 255 } }
+    return ,$out
+}
+
+# AES-256-GCM encryption with a 12-byte nonce. Returns ciphertext + 16-byte tag.
+function Invoke-AesGcmEncrypt([byte[]]$Key, [byte[]]$Nonce, [byte[]]$Plain, [byte[]]$Aad, [switch]$ForceManual) {
+    $gcmType = 'System.Security.Cryptography.AesGcm' -as [type]
+    if ($gcmType -and -not $ForceManual) {
+        $cipher = [byte[]]::new($Plain.Length); $tag = [byte[]]::new(16)
+        try { $g = $gcmType::new($Key, 16) } catch { $g = $gcmType::new($Key) }   # (key, tagSize) needs .NET 8
+        try { $g.Encrypt($Nonce, $Plain, $cipher, $tag, $Aad) } finally { $g.Dispose() }
+        $out = [byte[]]::new($cipher.Length + 16)
+        [Array]::Copy($cipher, 0, $out, 0, $cipher.Length); [Array]::Copy($tag, 0, $out, $cipher.Length, 16)
+        return ,$out
+    }
+    $aes = [System.Security.Cryptography.Aes]::Create()
+    $aes.Mode = [System.Security.Cryptography.CipherMode]::ECB
+    $aes.Padding = [System.Security.Cryptography.PaddingMode]::None
+    $aes.Key = $Key
+    $enc = $aes.CreateEncryptor()
+    try {
+        # counter blocks: J0 = nonce | 00000001 (for the tag), then J0+1, J0+2... for the data
+        $nBlocks = [int][Math]::Ceiling($Plain.Length / 16) + 1
+        $ctr = [byte[]]::new($nBlocks * 16)
+        for ($b = 0; $b -lt $nBlocks; $b++) {
+            $o = $b * 16; [Array]::Copy($Nonce, 0, $ctr, $o, 12)
+            [long]$v = $b + 1
+            $ctr[$o + 12] = ($v -shr 24) -band 255; $ctr[$o + 13] = ($v -shr 16) -band 255
+            $ctr[$o + 14] = ($v -shr 8) -band 255; $ctr[$o + 15] = $v -band 255
+        }
+        $ks = $enc.TransformFinalBlock($ctr, 0, $ctr.Length)
+        $hk = $enc.TransformFinalBlock([byte[]]::new(16), 0, 16)
+    }
+    finally { $enc.Dispose(); $aes.Dispose() }
+    $out = [byte[]]::new($Plain.Length + 16)
+    for ($i = 0; $i -lt $Plain.Length; $i++) { $out[$i] = $Plain[$i] -bxor $ks[$i + 16] }
+    $cipher = [byte[]]::new($Plain.Length); [Array]::Copy($out, 0, $cipher, 0, $Plain.Length)
+    $Tab = New-GhashTables $hk
+    $s = Get-Ghash $Tab $Aad $cipher
+    for ($i = 0; $i -lt 16; $i++) { $out[$Plain.Length + $i] = $s[$i] -bxor $ks[$i] }
+    [Array]::Clear($ks, 0, $ks.Length)
+    return ,$out
+}
+
+function New-GcmContainer([byte[]]$Data, [string]$EntryName, [byte[]]$PasswordBytes, [int]$Iterations, [switch]$ForceManual) {
+    # 1. Deflate compression (or store if it saves nothing)
+    $ms = New-Object System.IO.MemoryStream
+    $ds = New-Object System.IO.Compression.DeflateStream($ms, [System.IO.Compression.CompressionLevel]::Optimal, $true)
+    $ds.Write($Data, 0, $Data.Length)
+    $ds.Dispose()
+    $comp = $ms.ToArray()
+    $method = 8
+    if ($comp.Length -ge $Data.Length) { $comp = $Data; $method = 0 }
+
+    # 2. Plaintext: name + method + data
+    $nameBytes = (New-Object System.Text.UTF8Encoding $false).GetBytes($EntryName)
+    $plain = [byte[]]::new(2 + $nameBytes.Length + 1 + $comp.Length)
+    $plain[0] = ($nameBytes.Length -shr 8) -band 255; $plain[1] = $nameBytes.Length -band 255
+    [Array]::Copy($nameBytes, 0, $plain, 2, $nameBytes.Length)
+    $plain[2 + $nameBytes.Length] = $method
+    [Array]::Copy($comp, 0, $plain, 3 + $nameBytes.Length, $comp.Length)
+    if ($method -eq 8) { [Array]::Clear($comp, 0, $comp.Length) }
+
+    # 3. Header (authenticated) and key
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $salt = [byte[]]::new(16); $nonce = [byte[]]::new(12)
+    $rng.GetBytes($salt); $rng.GetBytes($nonce); $rng.Dispose()
+    $hdr = [byte[]]::new(37)
+    $hdr[0] = 0x51; $hdr[1] = 0x52; $hdr[2] = 0x46; $hdr[3] = 0x45; $hdr[4] = 1   # "QRFE", version 1
+    $hdr[5] = ($Iterations -shr 24) -band 255; $hdr[6] = ($Iterations -shr 16) -band 255
+    $hdr[7] = ($Iterations -shr 8) -band 255; $hdr[8] = $Iterations -band 255
+    [Array]::Copy($salt, 0, $hdr, 9, 16); [Array]::Copy($nonce, 0, $hdr, 25, 12)
+    try { $kdf = New-Object System.Security.Cryptography.Rfc2898DeriveBytes -ArgumentList $PasswordBytes, $salt, $Iterations, ([System.Security.Cryptography.HashAlgorithmName]::SHA256) }
+    catch { throw "PBKDF2-SHA256 is not available: -Encryption Gcm needs .NET Framework 4.7.2 or later (or PowerShell 7). Error: $($_.Exception.Message)" }
+    $key = $kdf.GetBytes(32)
+    $kdf.Dispose()
+
+    # 4. Encryption
+    $ct = Invoke-AesGcmEncrypt $key $nonce $plain $hdr -ForceManual:$ForceManual
+    [Array]::Clear($key, 0, 32); [Array]::Clear($plain, 0, $plain.Length)
+    $res = [byte[]]::new(37 + $ct.Length)
+    [Array]::Copy($hdr, 0, $res, 0, 37); [Array]::Copy($ct, 0, $res, 37, $ct.Length)
+    return ,$res
+}
+
+# =====================================================================================
 #  Main program
 # =====================================================================================
 
@@ -987,13 +1202,30 @@ $fileBytes = [System.IO.File]::ReadAllBytes($item.FullName)
 # Always encrypted: AES-256 ZIP archive built in memory
 if ($Password) { $pwBytes = ConvertFrom-SecurePassword $Password } else { $pwBytes = Read-NewPassword }
 if ($pwBytes.Length -eq 0) { throw 'The password cannot be empty.' }
-$zipBytes = New-AesZip $fileBytes $item.Name $pwBytes $item.LastWriteTime
+if ($Encryption -eq 'Gcm') {
+    Write-Host "Deriving the key (PBKDF2-SHA256, $KdfIterations iterations)..."
+    $zipBytes = New-GcmContainer $fileBytes $item.Name $pwBytes $KdfIterations
+    $container = 'aes256-gcm'; $archiveExt = '.qrfe'
+} else {
+    $zipBytes = New-AesZip $fileBytes $item.Name $pwBytes $item.LastWriteTime
+    $container = 'zip-aes256'; $archiveExt = '.zip'
+}
 [Array]::Clear($pwBytes, 0, $pwBytes.Length)
 [Array]::Clear($fileBytes, 0, $fileBytes.Length)       # wipe the clear-text copy from memory
 $fileBytes = $zipBytes
-$baseName = [System.IO.Path]::GetFileNameWithoutExtension($item.Name)
-if (-not $baseName) { $baseName = $item.Name.TrimStart('.') }   # e.g. .env
-$displayName = 'archive-' + $baseName + '.zip'   # e.g. secret.txt -> archive-secret.zip (secret.txt inside)
+if ($OutputName) {
+    # Custom archive name, e.g. perso-myarchive.zip (which contains secret.txt)
+    $displayName = $OutputName.Trim()
+    if ($displayName.IndexOfAny([char[]]([System.IO.Path]::GetInvalidFileNameChars() + [char[]]'/\:<>|?*"')) -ge 0) { throw "-OutputName '$OutputName' must be a plain file name, without a folder or invalid characters." }
+    if (-not $displayName.EndsWith($archiveExt, [System.StringComparison]::OrdinalIgnoreCase)) { $displayName += $archiveExt }
+    $outBase = [System.IO.Path]::GetFileNameWithoutExtension($displayName) -replace '[^\w\-.]', '_'
+} else {
+    $baseName = [System.IO.Path]::GetFileNameWithoutExtension($item.Name)
+    if (-not $baseName) { $baseName = $item.Name.TrimStart('.') }   # e.g. .env
+    $displayName = 'archive-' + $baseName + $archiveExt   # e.g. secret.txt -> archive-secret.zip (secret.txt inside)
+    $outBase = ($item.BaseName -replace '[^\w\-.]', '_')
+}
+if (-not $outBase) { $outBase = 'archive' }
 
 $sha = [System.Security.Cryptography.SHA256]::Create()
 try { $hash = $sha.ComputeHash($fileBytes) } finally { $sha.Dispose() }
@@ -1017,7 +1249,7 @@ $manifest = [ordered]@{
     chunk    = $ChunkSize
     packets  = $total
 }
-$manifest['container'] = 'zip-aes256'
+$manifest['container'] = $container
 $manifestJson = $manifest | ConvertTo-Json -Compress
 $manifestBytes = (New-Object System.Text.UTF8Encoding $false).GetBytes($manifestJson)
 
@@ -1026,8 +1258,10 @@ function New-FrameText([int]$Index, [byte[]]$Bytes, [int]$Offset, [int]$Count) {
     return "QRF1:${fileId}:${Index}:${total}:${crc}:" + (ConvertTo-Base45 $Bytes $Offset $Count)
 }
 
-Write-Host "File         : $($item.FullName) ($($item.Length) bytes)"
-Write-Host "Encryption   : AES-256 ZIP archive $displayName ($($fileBytes.Length) bytes)"
+if ($OutputName) { Write-Host "File         : $($item.Name) ($($item.Length) bytes)" }
+else { Write-Host "File         : $($item.FullName) ($($item.Length) bytes)" }
+if ($Encryption -eq 'Gcm') { Write-Host "Encryption   : AES-256-GCM, PBKDF2-SHA256 $KdfIterations iterations -> $displayName ($($fileBytes.Length) bytes)" }
+else { Write-Host "Encryption   : AES-256 ZIP archive $displayName ($($fileBytes.Length) bytes)" }
 Write-Host "SHA-256      : $sha256Hex"
 
 $frames = New-Object 'System.Collections.Generic.List[string]'
@@ -1061,8 +1295,7 @@ Write-Host "QR code      : version $ver-$ErrorCorrection, $n x $n modules"
 if (-not $OutputDirectory) {
     $root = $PSScriptRoot
     if (-not $root) { $root = (Get-Location).Path }
-    $safeName = ($item.BaseName -replace '[^\w\-.]', '_')
-    $OutputDirectory = Join-Path $root (Join-Path 'QR_Output' "${safeName}_$fileId")
+    $OutputDirectory = Join-Path $root (Join-Path 'QR_Output' "${outBase}_$fileId")
 }
 if (-not (Test-Path -LiteralPath $OutputDirectory)) { New-Item -ItemType Directory -Path $OutputDirectory | Out-Null }
 $OutputDirectory = (Resolve-Path -LiteralPath $OutputDirectory).Path
@@ -1095,7 +1328,6 @@ Write-Progress -Activity 'Generating QR codes' -Completed
 [System.IO.File]::WriteAllText((Join-Path $OutputDirectory 'manifest.json'), $manifestJson, $utf8)
 [System.IO.File]::WriteAllLines((Join-Path $OutputDirectory 'packets.txt'), $frames.ToArray(), $utf8)
 
-$outBase = ($item.BaseName -replace '[^\w\-.]', '_')
 if ($wantHtml) {
     $enc = { param($s) [System.Net.WebUtility]::HtmlEncode($s) }
     $html = $script:HtmlTemplate
@@ -1106,6 +1338,7 @@ if ($wantHtml) {
     $html = $html.Replace('__ECL__', $ErrorCorrection)
     $html = $html.Replace('__ID__', $fileId)
     $html = $html.Replace('__DELAY__', [string]$FrameDelayMs)
+    $html = $html.Replace('__PERSCREEN__', [string]$QrPerScreen)
     $html = $html.Replace('__FRAMES__', [string]::Join(",`n", $dataUris.ToArray()))
     $htmlPath = Join-Path $OutputDirectory "$outBase.html"
     [System.IO.File]::WriteAllText($htmlPath, $html, $utf8)
@@ -1128,5 +1361,7 @@ Write-Host "  Text : packets.txt, manifest.json"
     Packets         = $total
     QrVersion       = "$ver-$ErrorCorrection"
     Encoding        = $encoding
+    Container       = $container
+    ArchiveName     = $displayName
     OutputDirectory = $OutputDirectory
 }

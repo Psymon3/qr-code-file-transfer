@@ -43,6 +43,7 @@ Open `<name>.html` in a browser on the source computer, preferably in full scree
 | ← → | Previous / next QR code |
 | F | Full screen |
 | Delay | How long each QR code is shown |
+| Per screen | Show 1, 2 or 4 QR codes at a time (2 to 4 times faster) |
 | Packets | Replay only some QR codes, for example `3,7-9` |
 
 ### 3. On the destination device: rebuild the file
@@ -63,6 +64,12 @@ The page contains no data and sends nothing over the network: everything happens
 ```powershell
 # Less dense QR codes (easier to read), more error correction, HTML slideshow only
 .\ConvertTo-QRCodes.ps1 -Path .\photo.jpg -ChunkSize 300 -ErrorCorrection Q -Format Html
+
+# Custom archive name: transfers perso-myarchive.zip, which contains secret.txt
+.\ConvertTo-QRCodes.ps1 -Path .\secret.txt -OutputName perso-myarchive.zip
+
+# Stronger encryption, 4 QR codes per screen (smaller packets so they stay readable)
+.\ConvertTo-QRCodes.ps1 -Path .\secret.txt -Encryption Gcm -QrPerScreen 4 -ChunkSize 250
 ```
 
 | Parameter | Default | Role |
@@ -72,6 +79,9 @@ The page contains no data and sends nothing over the network: everything happens
 | `-FrameDelayMs` | 800 | How long each QR code is shown |
 | `-Format` | Png, Gif, Html | Outputs to produce |
 | `-OutputDirectory` | `QR_Output\<name>_<ID>` | Output folder |
+| `-OutputName` | `archive-<name>.zip` | Name of the transferred archive, e.g. `perso-myarchive.zip` |
+| `-Encryption` | Zip | `Gcm` for the stronger AES-256-GCM mode (see Security) |
+| `-QrPerScreen` | 1 | QR codes per screen in the slideshow: 1, 2 or 4 |
 
 The full list is in [FORMAT.md](FORMAT.md). Rule of thumb: about 2 QR codes per KB with the default settings.
 
@@ -79,9 +89,10 @@ The full list is in [FORMAT.md](FORMAT.md). Rule of thumb: about 2 QR codes per 
 
 ## Security
 
-- ZIP AES-256 encryption (WinZip AE-2), key derived from the password with PBKDF2-HMAC-SHA1 (1000 iterations, mandated by the format): **use a long passphrase**.
+- Default: ZIP AES-256 encryption (WinZip AE-2), key derived from the password with PBKDF2-HMAC-SHA1 (1000 iterations, mandated by the format): **use a long passphrase**. As with any encrypted ZIP archive, **the file name and its size remain visible**.
+- `-Encryption Gcm`: AES-256-GCM with a key derived by PBKDF2-HMAC-SHA256 (600 000 iterations), and the file name is encrypted too. The resulting `.qrfe` file can only be decrypted by the reconstruction page.
 - The script never writes the file in clear text to disk; the QR codes only contain the encrypted archive.
-- As with any encrypted ZIP archive, **the file name and its size remain visible**.
+- The reconstruction page is locked by a Content-Security-Policy: it can neither load nor send anything over the network.
 
 ## License
 

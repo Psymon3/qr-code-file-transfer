@@ -29,8 +29,24 @@ If running scripts is blocked: `powershell -ExecutionPolicy Bypass -File .\Conve
 | `-Format` | Png, Gif, Html | Outputs to produce |
 | `-FrameDelayMs` | 800 | How long each QR code is shown (GIF and HTML) |
 | `-Password` | (prompted on the keyboard) | Optional: password as a `SecureString`, for automated use |
+| `-Encryption` | Zip | `Zip` (AES-256 ZIP, opens with 7-Zip) or `Gcm` (AES-256-GCM, stronger, decrypted by the reconstruction page only) |
+| `-KdfIterations` | 600000 | PBKDF2-SHA256 iterations for `-Encryption Gcm` |
+| `-OutputName` | `archive-<name>.zip` | Name of the transferred archive, e.g. `perso-myarchive.zip` (it still contains `secret.txt`) |
+| `-QrPerScreen` | 1 | QR codes shown at the same time in the HTML slideshow: 1, 2 or 4 |
 
 ## Encryption (always on)
+
+Two modes, chosen with `-Encryption`:
+
+| | `Zip` (default) | `Gcm` |
+|---|---|---|
+| Container | AES-256 ZIP archive (WinZip AE-2), `.zip` | QRFE container, `.qrfe` |
+| Key derivation | PBKDF2-HMAC-SHA1, 1000 iterations (fixed by the format) | PBKDF2-HMAC-SHA256, 600 000 iterations |
+| Encryption / integrity | AES-256-CTR + HMAC-SHA1 | AES-256-GCM (authenticated) |
+| File name | visible in the archive headers | encrypted |
+| Opens with | the reconstruction page, 7-Zip, WinRAR, PeaZip, ZArchiver | the reconstruction page only |
+
+### `Zip` mode
 
 The password is asked twice, with masked input. The file is placed in a ZIP archive encrypted with **AES-256**, in the standard WinZip AE-2 format. It can be opened with 7-Zip, WinRAR, PeaZip, or ZArchiver on Android. Windows File Explorer, however, cannot open this type of archive.
 
@@ -42,13 +58,33 @@ The format imposes the following choices:
 - **Integrity.** An HMAC-SHA1 code detects any tampering or a wrong password.
 - **What stays visible.** As with any encrypted ZIP archive, the **file name** and its **original size** appear in clear text in the archive headers. The content itself is encrypted.
 
-The manifest (packet 0) describes the archive: `name` = `archive-<name without extension>.zip` (e.g. `archive-secret.zip`, which contains `secret.txt`), and `size`/`sha256` are those of the encrypted archive. It also adds `"container":"zip-aes256"`.
+The manifest (packet 0) describes the archive: `name` = `archive-<name without extension>.zip` (e.g. `archive-secret.zip`, which contains `secret.txt`), or the `-OutputName` value, and `size`/`sha256` are those of the encrypted archive. It also adds `"container":"zip-aes256"`.
+
+### `Gcm` mode (stronger)
+
+The 600 000 PBKDF2-SHA256 iterations make each password guess about 600 times more expensive than in `Zip` mode, and the original file name is encrypted with the content. The page decrypts with the browser's WebCrypto (so it must be served over HTTPS, or opened as a local file). Under PowerShell 7 the script uses .NET's `AesGcm`; under Windows PowerShell 5.1, which lacks it, GCM is computed by the script itself (AES-ECB counter mode + table-driven GHASH). PBKDF2-SHA256 needs .NET Framework 4.7.2 or later on 5.1.
+
+Container (`.qrfe`), all integers big-endian:
+
+```
+"QRFE" | version (1 byte, = 1) | iterations (uint32) | salt (16) | nonce (12) | ciphertext | GCM tag (16)
+```
+
+- Key = PBKDF2-HMAC-SHA256(password UTF-8, salt, iterations, 32 bytes).
+- The first 37 bytes (magic to nonce) are the GCM additional authenticated data: changing the iteration count or the salt makes decryption fail.
+- Plaintext = name length (uint16) | name (UTF-8) | method (1 byte: 0 = stored, 8 = raw Deflate) | data.
+
+The manifest has `"container":"aes256-gcm"` and `name` = `archive-<name>.qrfe` (or the `-OutputName` value). A downloaded `.qrfe` can be decrypted later by importing it in the reconstruction page.
+
+### Archive name (`-OutputName`)
+
+`-OutputName perso-myarchive.zip` replaces `archive-<name>.zip`: the transferred file is `perso-myarchive.zip`, and it still contains `secret.txt`. The extension (`.zip` or `.qrfe`) is added if it is missing. The output folder (`QR_Output\perso-myarchive_<ID>`), the HTML and the GIF are named after it, so the original name appears in none of the outputs, except inside the ZIP headers in `Zip` mode.
 
 ### What is produced
 
 - `packet_0000.png`, `packet_0001.png`, …: one QR code per packet.
 - `<name>.gif`: animated GIF that loops over all packets.
-- `<name>.html`: standalone slideshow, recommended for the transfer. You can set the delay, pause (Space), go forward or back (arrows), switch to full screen (F), and replay only some packets (e.g. `0,3,7-9`) to fill in the missing ones.
+- `<name>.html`: standalone slideshow, recommended for the transfer. You can show 1, 2 or 4 QR codes at a time ("Per screen"), set the delay, pause (Space), go forward or back (arrows), switch to full screen (F), and replay only some packets (e.g. `0,3,7-9`) to fill in the missing ones. With 2 or 4 per screen, each QR code is smaller: use `-ChunkSize 250` or so to keep them readable.
 - `packets.txt`: the exact text of each QR code, one per line. Handy for developing the reconstruction app without scanning.
 - `manifest.json`: the manifest in clear text.
 
@@ -104,13 +140,14 @@ It is a standalone, single-file HTML page, with no library and no network access
 2. If packets are missing, "copy" next to "Missing" gives a list such as `3,7-9`, to paste into the slideshow's "Packets" field.
 3. When everything is received, the page checks the size and the SHA-256, then offers the download.
 4. For an encrypted archive, there are two options:
-   - **download the encrypted `.zip`**, to open later with a ZIP app;
+   - **download the encrypted `.zip`**, to open later with a ZIP app (or the `.qrfe`, to import in the page later);
    - **decrypt on the spot** by entering the password. A wrong password is reported and nothing is produced.
 
 Other points:
-- **Decoder.** The page uses the browser's native QR detector. If there is none (Chrome on Windows, Firefox…), a built-in decoder takes over without any visible change.
-- **Resume.** Progress is kept if the page is reloaded. "Reset" clears it.
-- **Without a camera.** "Import images" accepts PNGs, screenshots or `packets.txt`.
+- **Decoder.** The page uses the browser's native QR detector. If there is none (Chrome on Windows, Firefox, Safari…), a built-in decoder takes over without any visible change. Both read every QR code in the frame, so a slideshow with 2 or 4 QR codes per screen goes 2 or 4 times faster.
+- **Resume.** Progress is kept in IndexedDB if the page is reloaded (no size limit in practice; progress saved by older versions in localStorage is moved over automatically). "Reset" clears it.
+- **Without a camera.** "Import images" accepts PNGs, screenshots (several QR codes per image are fine), `packets.txt`, or a `.qrfe` file to decrypt.
+- **No network.** A Content-Security-Policy forbids the page from loading or sending anything (`connect-src 'none'`, no external script, image or form). The password and the file never leave the browser.
 
 **Camera access.** Browsers only allow it on a "secure" page:
 - On a PC (webcam), opening the file directly in Chrome, Edge or Firefox is enough.

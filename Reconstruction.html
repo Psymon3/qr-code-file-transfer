@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#111">
+<!-- Network lock: this page can load nothing and send nothing (no fetch, XHR, WebSocket, beacon, external image or script). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; media-src blob: mediastream:; connect-src 'none'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>QR Reconstruction</title>
 <style>
 *{box-sizing:border-box}
@@ -55,7 +57,7 @@ footer{margin-top:22px;text-align:center}
   <div id="result"></div>
 
   <footer>
-    <label class="link">Import images<input id="import" type="file" multiple accept="image/*,.txt,text/plain" hidden></label>
+    <label class="link">Import images<input id="import" type="file" multiple accept="image/*,.txt,text/plain,.qrfe" hidden></label>
     <button id="reset" class="link">Reset</button>
   </footer>
 </main>
@@ -318,11 +320,11 @@ var QRDec = (function () {
   }
 
   // Picks plausible triplets (top-left, top-right, bottom-left corner), from best to worst.
-  function finderTriples(centers) {
+  function finderTriples(centers, maxCenters) {
     var c = centers.filter(function (p) { return p.count >= 2; });
     if (c.length < 3) c = centers.slice();
     c.sort(function (a, b) { return b.count - a.count; });
-    c = c.slice(0, 12);
+    c = c.slice(0, maxCenters || 12);
     var res = [];
     for (var a = 0; a < c.length; a++) for (var b = a + 1; b < c.length; b++) for (var d = b + 1; d < c.length; d++) {
       var P = [c[a], c[b], c[d]];
@@ -629,13 +631,35 @@ var QRDec = (function () {
     return null;
   }
 
+  // Several QR codes in the same image (e.g. a 2x2 slideshow grid): decodes every non-overlapping triplet.
+  function decodeAll(gray, w, h, modes, max) {
+    modes = modes || [0, 1]; max = max || 6;
+    var out = [], seen = {};
+    for (var m = 0; m < modes.length && out.length < max; m++) {
+      var img = binarize(gray, w, h, modes[m]);
+      var centers = findFinders(img, w, h);
+      if (centers.length < 3) continue;
+      var triples = finderTriples(centers, 24), used = [], fails = 0;
+      for (var i = 0; i < triples.length && out.length < max && fails < 8; i++) {
+        var t = triples[i];
+        if (used.indexOf(t.tl) >= 0 || used.indexOf(t.tr) >= 0 || used.indexOf(t.bl) >= 0) continue;
+        var r = tryTriple(img, w, h, t);
+        if (!r) { fails++; continue; }
+        used.push(t.tl, t.tr, t.bl);
+        if (seen[r.text]) continue;
+        seen[r.text] = 1; r.mode = modes[m]; out.push(r);
+      }
+    }
+    return out;
+  }
+
   function rgbaToGray(rgba, w, h) {
     var g = new Uint8Array(w * h);
     for (var i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (rgba[j] * 77 + rgba[j + 1] * 150 + rgba[j + 2] * 29) >> 8;
     return g;
   }
 
-  return { decode: decode, rgbaToGray: rgbaToGray, _rsCorrect: rsCorrect, _binarize: binarize, _findFinders: findFinders };
+  return { decode: decode, decodeAll: decodeAll, rgbaToGray: rgbaToGray, _rsCorrect: rsCorrect, _binarize: binarize, _findFinders: findFinders };
 })();
 if (typeof module !== 'undefined') module.exports = QRDec;
 </script>
@@ -832,7 +856,39 @@ var ZipAes = (function () {
     return chain.then(function () { return out; });
   }
 
-  return { extract: extract, isEncrypted: isEncrypted, _sha1: sha1, _hmac: hmacSha1, _pbkdf2: pbkdf2Sha1, _aesCtr: aesCtrWinZip, _expand: expandKey, _block: encryptBlock };
+  return { extract: extract, isEncrypted: isEncrypted, inflateRaw: inflateRaw, _sha1: sha1, _hmac: hmacSha1, _pbkdf2: pbkdf2Sha1, _aesCtr: aesCtrWinZip, _expand: expandKey, _block: encryptBlock };
+})();
+
+/* Qrfe: stronger container ("aes256-gcm", .qrfe), decrypted with the browser's WebCrypto.
+   "QRFE" | version 1 | iterations (uint32 BE) | salt (16) | nonce (12) | ciphertext + tag (16)
+   Key = PBKDF2-HMAC-SHA256(password, salt, iterations). The 37-byte header is the AES-GCM additional data.
+   Plaintext = name length (uint16 BE) | UTF-8 name | method (0 stored, 8 Deflate) | data. */
+var Qrfe = (function () {
+  function err(code, msg) { var e = new Error(msg); e.code = code; return e; }
+  function is(b) { return b && b.length >= 53 && b[0] === 0x51 && b[1] === 0x52 && b[2] === 0x46 && b[3] === 0x45; }
+  function decrypt(b, password) {
+    if (!is(b)) return Promise.reject(err('format', 'not a .qrfe container'));
+    if (b[4] !== 1) return Promise.reject(err('unsupported', 'unsupported .qrfe version ' + b[4]));
+    var subtle = typeof crypto !== 'undefined' && crypto.subtle;
+    if (!subtle) return Promise.reject(err('unsupported', 'decryption needs WebCrypto: open this page over HTTPS (or as a local file)'));
+    var iter = ((b[5] << 24) >>> 0) + (b[6] << 16) + (b[7] << 8) + b[8];
+    if (iter < 1000 || iter > 100000000) return Promise.reject(err('format', 'invalid iteration count'));
+    var hdr = b.slice(0, 37), salt = b.slice(9, 25), nonce = b.slice(25, 37), body = b.slice(37);
+    return subtle.importKey('raw', new TextEncoder().encode(password || ''), 'PBKDF2', false, ['deriveKey']).then(function (pk) {
+      return subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: salt, iterations: iter }, pk, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    }).then(function (key) {
+      return subtle.decrypt({ name: 'AES-GCM', iv: nonce, additionalData: hdr, tagLength: 128 }, key, body).catch(function () {
+        throw err('password', 'wrong password (or altered data)');
+      });
+    }).then(function (buf) {
+      var p = new Uint8Array(buf), nl = (p[0] << 8) | p[1];
+      if (p.length < 3 + nl) throw err('format', 'truncated content');
+      var name = new TextDecoder().decode(p.subarray(2, 2 + nl)).split(/[\\/]/).pop() || 'file', method = p[2 + nl], data = p.subarray(3 + nl);
+      var q = method === 8 ? ZipAes.inflateRaw(data) : method === 0 ? Promise.resolve(data) : Promise.reject(err('unsupported', 'unknown method ' + method));
+      return q.then(function (plain) { return [{ name: name, data: plain }]; });
+    });
+  }
+  return { is: is, decrypt: decrypt };
 })();
 
 </script>
@@ -844,7 +900,9 @@ var ZipAes = (function () {
   var work = document.createElement('canvas'), wctx = work.getContext('2d', { willReadFrequently: true });
   var stream = null, running = false, frameNo = 0, detector = null, lastHit = 0, wakeLock = null;
   var sessions = {}, current = null;
-  var MAX_SIDE = 1280;
+  // Built-in decoder: frames are analysed alternately at 1280 px (fast) and at up to 1920 px,
+  // so that small QR codes (2 or 4 per screen) are still readable.
+  var MAX_SIDE = 1280, MAX_SIDE_FULL = 1920;
 
   // Native browser QR detector; otherwise the built-in decoder takes over silently.
   if ('BarcodeDetector' in window) {
@@ -921,7 +979,6 @@ var ZipAes = (function () {
     if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('this browser cannot decompress GZip'));
     return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer().then(function (b) { return new Uint8Array(b); });
   }
-  function toB64(u8) { var s = ''; for (var i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s); }
   function fromB64(s) { var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
   function ranges(list) {
     var out = [], i = 0;
@@ -940,26 +997,71 @@ var ZipAes = (function () {
     return '<a class="btn' + (primary ? ' primary' : '') + '" download="' + esc(name) + '" href="' + url + '">' + esc(label) + '</a>';
   }
 
-  // ------------------------------------------------------------ resume after reload
-  var LS = 'qrf1:';
-  function store(id, idx, total, bytes) { try { localStorage.setItem(LS + id + ':' + total + ':' + idx, toB64(bytes)); } catch (e) { } }
+  // ------------------------------------------------------------ resume after reload (IndexedDB)
+  // Packets are kept as binary in IndexedDB (no 5 MB cap as with localStorage). Key: "<ID>:<TOTAL>:<INDEX>".
+  // Older versions used localStorage ("qrf1:" keys): those are moved over once, then removed.
+  var LS = 'qrf1:', STORE = 'packets', dbPromise = null;
+  function db() {
+    if (!dbPromise) dbPromise = new Promise(function (resolve, reject) {
+      if (!window.indexedDB) return reject(new Error('IndexedDB unavailable'));
+      var r = indexedDB.open('qrf-receiver', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore(STORE); };
+      r.onsuccess = function () { resolve(r.result); };
+      r.onerror = function () { reject(r.error); };
+    });
+    return dbPromise;
+  }
+  // Runs fn(store) in a transaction; resolves when it is committed.
+  function tx(mode, fn) {
+    return db().then(function (d) {
+      return new Promise(function (resolve, reject) {
+        var t = d.transaction(STORE, mode), res = fn(t.objectStore(STORE));
+        t.oncomplete = function () { resolve(res); };
+        t.onerror = t.onabort = function () { reject(t.error); };
+      });
+    });
+  }
+  var storeWarned = false, persistAsked = false;
+  function store(id, idx, total, bytes) {
+    if (!persistAsked) { persistAsked = true; if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () { }); }
+    tx('readwrite', function (st) { st.put(bytes, id + ':' + total + ':' + idx); }).catch(function () {
+      if (!storeWarned) { storeWarned = true; setMsg('Progress cannot be saved on this browser: do not reload the page.'); }
+    });
+  }
   function clearStore(id) {
+    tx('readwrite', function (st) {
+      if (!id) { st.clear(); return; }
+      st.openCursor().onsuccess = function (e) {
+        var c = e.target.result;
+        if (!c) return;
+        if (String(c.key).split(':')[0] === id) c.delete();
+        c.continue();
+      };
+    }).catch(function () { });
+  }
+  function migrateLocalStorage() {
     try {
-      for (var i = localStorage.length - 1; i >= 0; i--) {
-        var k = localStorage.key(i);
-        if (k && k.indexOf(LS) === 0 && (!id || k.split(':')[1] === id)) localStorage.removeItem(k);
-      }
+      var keys = [];
+      for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && k.indexOf(LS) === 0) keys.push(k); }
+      keys.forEach(function (k) {
+        var p = k.split(':');
+        addPacket(p[1], +p[3], +p[2], fromB64(localStorage.getItem(k)), false);   // also writes it to IndexedDB
+        localStorage.removeItem(k);
+      });
     } catch (e) { }
   }
   function restore() {
-    try {
-      for (var i = 0; i < localStorage.length; i++) {
-        var k = localStorage.key(i);
-        if (!k || k.indexOf(LS) !== 0) continue;
-        var p = k.split(':');
-        addPacket(p[1], +p[3], +p[2], fromB64(localStorage.getItem(k)), true);
-      }
-    } catch (e) { }
+    var items = [];
+    return tx('readonly', function (st) {
+      st.openCursor().onsuccess = function (e) {
+        var c = e.target.result;
+        if (!c) return;
+        items.push([String(c.key), c.value]);
+        c.continue();
+      };
+    }).then(function () {
+      items.forEach(function (it) { var p = it[0].split(':'); addPacket(p[0], +p[2], +p[1], new Uint8Array(it[1]), true); });
+    }, function () { }).then(migrateLocalStorage);
   }
 
   // ------------------------------------------------------------ QRF1 packets
@@ -1027,15 +1129,8 @@ var ZipAes = (function () {
       if (!ok) {
         res.className = 'err';
         res.innerHTML = '<b>&#9888; File rebuilt, but the check (size / SHA-256) failed.</b><div class="actions">' + downloadLink(r.data, name, 'Download anyway', false) + '</div>';
-      } else if (m.container === 'zip-aes256' || ZipAes.isEncrypted(r.data)) {
-        res.className = 'ok';
-        res.innerHTML = '<b>&#10004; Encrypted archive received and verified</b>' +
-          '<div class="sub">Enter the password to get the original file directly:<div class="actions"><input id="pw" type="password" placeholder="Password" autocomplete="off">' +
-          '<button id="decrypt" class="btn primary">Decrypt</button></div><div id="dec-out"></div></div>' +
-          '<div class="sub">Or keep the encrypted archive as is:<div class="actions">' + downloadLink(r.data, name, 'Download ' + name, false) + '</div>' +
-          'It opens with 7-Zip, WinRAR, PeaZip or ZArchiver. Windows File Explorer cannot open AES-encrypted ZIP files and shows a misleading error instead.</div>';
-        $('decrypt').onclick = function () { decrypt(r.data); };
-        $('pw').onkeydown = function (e) { if (e.key === 'Enter') decrypt(r.data); };
+      } else if (m.container === 'aes256-gcm' || m.container === 'zip-aes256' || Qrfe.is(r.data) || ZipAes.isEncrypted(r.data)) {
+        showEncrypted(r.data, name, 'Encrypted archive received and verified');
       } else {
         res.className = 'ok';
         res.innerHTML = '<b>&#10004; File rebuilt and verified</b><div class="actions">' + downloadLink(r.data, name, 'Download ' + name, true) + '</div>';
@@ -1051,12 +1146,26 @@ var ZipAes = (function () {
     });
   }
 
+  // Password form for an encrypted archive: AES ZIP (.zip) or AES-GCM container (.qrfe).
+  function showEncrypted(data, name, title) {
+    var res = $('result'), gcm = Qrfe.is(data);
+    res.className = 'ok';
+    res.innerHTML = '<b>&#10004; ' + esc(title) + '</b>' + (gcm ? ' <small>(AES-256-GCM)</small>' : '') +
+      '<div class="sub">Enter the password to get the original file directly:<div class="actions"><input id="pw" type="password" placeholder="Password" autocomplete="off">' +
+      '<button id="decrypt" class="btn primary">Decrypt</button></div><div id="dec-out"></div></div>' +
+      '<div class="sub">Or keep the encrypted archive as is:<div class="actions">' + downloadLink(data, name, 'Download ' + name, false) + '</div>' +
+      (gcm ? 'To decrypt it later, open this page again and import the .qrfe file with "Import images".'
+           : 'It opens with 7-Zip, WinRAR, PeaZip or ZArchiver. Windows File Explorer cannot open AES-encrypted ZIP files and shows a misleading error instead.') + '</div>';
+    $('decrypt').onclick = function () { decrypt(data); };
+    $('pw').onkeydown = function (e) { if (e.key === 'Enter') decrypt(data); };
+  }
+
   function decrypt(zip) {
     var out = $('dec-out'), btn = $('decrypt'), pw = $('pw').value;
     if (!pw) { $('pw').focus(); return; }
-    btn.disabled = true; out.innerHTML = '';
+    btn.disabled = true; out.innerHTML = Qrfe.is(zip) ? '<div>Deriving the key&#8230;</div>' : '';
     setTimeout(function () {
-      ZipAes.extract(zip, pw).then(function (files) {
+      (Qrfe.is(zip) ? Qrfe.decrypt(zip, pw) : ZipAes.extract(zip, pw)).then(function (files) {
         $('pw').value = '';
         out.innerHTML = '<div class="actions">' + files.map(function (f) {
           return downloadLink(f.data, f.name, 'Download ' + f.name + ' (' + fmtSize(f.data.length) + ')', true);
@@ -1103,46 +1212,67 @@ var ZipAes = (function () {
     video.srcObject = null;
     $('hint').style.display = '';
     $('toggle').textContent = 'Start camera'; $('toggle').className = 'btn primary';
-    octx.clearRect(0, 0, overlay.width, overlay.height);
+    drawOutlines(null);
     if (wakeLock) { wakeLock.release().catch(function () { }); wakeLock = null; }
   }
 
-  function drawOutline(pts, color) {
+  // shapes: [{ pts, color }]
+  function drawOutlines(shapes) {
     octx.clearRect(0, 0, overlay.width, overlay.height);
-    if (!pts) return;
-    octx.lineWidth = Math.max(3, overlay.width / 200); octx.strokeStyle = color;
-    octx.beginPath(); octx.moveTo(pts[0][0], pts[0][1]);
-    for (var i = 1; i < pts.length; i++) octx.lineTo(pts[i][0], pts[i][1]);
-    octx.closePath(); octx.stroke();
+    octx.lineWidth = Math.max(3, overlay.width / 200);
+    (shapes || []).forEach(function (sh) {
+      var pts = sh.pts;
+      if (!pts || !pts.length) return;
+      octx.strokeStyle = sh.color;
+      octx.beginPath(); octx.moveTo(pts[0][0], pts[0][1]);
+      for (var i = 1; i < pts.length; i++) octx.lineTo(pts[i][0], pts[i][1]);
+      octx.closePath(); octx.stroke();
+    });
   }
-  function onDecoded(text, pts) {
-    var r = handleText(text);
+  // codes: [{ text, pts }] read in the same camera frame (several when the slideshow shows 2 or 4 QR codes)
+  function onDecoded(codes) {
+    var shapes = [], fresh = [], dup = [], msg = '';
+    codes.forEach(function (c) {
+      var r = handleText(c.text);
+      shapes.push({ pts: c.pts, color: r.ok ? (r.status === 'new' ? '#2ea043' : '#1f6feb') : '#f85149' });
+      if (!r.ok) msg = r.msg;
+      else if (r.status === 'new') fresh.push(r.idx);
+      else if (r.status === 'duplicate') dup.push(r.idx);
+      else msg = 'QR code from another series, ignored';
+    });
     lastHit = Date.now();
-    drawOutline(pts, r.ok ? (r.status === 'new' ? '#2ea043' : '#1f6feb') : '#f85149');
-    if (!r.ok) $('last').textContent = r.msg;
-    else if (r.status === 'new') { $('last').textContent = 'Packet ' + r.idx + ' received'; if (navigator.vibrate) navigator.vibrate(25); }
-    else if (r.status === 'duplicate') $('last').textContent = 'Packet ' + r.idx + ' already received';
-    else $('last').textContent = 'QR code from another series, ignored';
+    drawOutlines(shapes);
+    if (fresh.length) { $('last').textContent = (fresh.length > 1 ? 'Packets ' : 'Packet ') + fresh.join(', ') + ' received'; if (navigator.vibrate) navigator.vibrate(25); }
+    else if (msg) $('last').textContent = msg;
+    else if (dup.length) $('last').textContent = (dup.length > 1 ? 'Packets ' : 'Packet ') + dup.join(', ') + ' already received';
   }
   function loop() {
     if (!running) return;
     if (video.readyState < 2 || !video.videoWidth) { requestAnimationFrame(loop); return; }
-    var vw = video.videoWidth, vh = video.videoHeight, sc = Math.min(1, MAX_SIDE / Math.max(vw, vh));
-    var w = Math.round(vw * sc), h = Math.round(vh * sc);
-    if (work.width !== w || work.height !== h) { work.width = w; work.height = h; overlay.width = w; overlay.height = h; }
+    var vw = video.videoWidth, vh = video.videoHeight;
+    var big = !detector && (frameNo & 2) !== 0;
+    var scO = Math.min(1, MAX_SIDE_FULL / Math.max(vw, vh));              // overlay scale
+    var sc = Math.min(1, (big ? MAX_SIDE_FULL : MAX_SIDE) / Math.max(vw, vh));
+    var w = Math.round(vw * sc), h = Math.round(vh * sc), k = scO / sc;
+    var ow = Math.round(vw * scO), oh = Math.round(vh * scO);
+    if (overlay.width !== ow || overlay.height !== oh) { overlay.width = ow; overlay.height = oh; }
+    if (work.width !== w || work.height !== h) { work.width = w; work.height = h; }
     if (detector) {
+      sc = scO;
       detector.detect(video).then(function (codes) {
-        var q = codes && codes.filter(function (c) { return c.rawValue; })[0];
-        if (q) onDecoded(q.rawValue, q.cornerPoints.map(function (p) { return [p.x * sc, p.y * sc]; }));
-        else if (Date.now() - lastHit > 400) drawOutline(null);
+        var found = (codes || []).filter(function (c) { return c.rawValue; }).map(function (c) {
+          return { text: c.rawValue, pts: (c.cornerPoints || []).map(function (p) { return [p.x * sc, p.y * sc]; }) };
+        });
+        if (found.length) onDecoded(found);
+        else if (Date.now() - lastHit > 400) drawOutlines(null);
         setTimeout(loop, 0);
       }, function () { setTimeout(loop, 30); });
       return;
     }
     wctx.drawImage(video, 0, 0, w, h);
-    var res = QRDec.decode(QRDec.rgbaToGray(wctx.getImageData(0, 0, w, h).data, w, h), w, h, [frameNo++ % 2]);
-    if (res) onDecoded(res.text, res.points);
-    else if (Date.now() - lastHit > 400) drawOutline(null);
+    var res = QRDec.decodeAll(QRDec.rgbaToGray(wctx.getImageData(0, 0, w, h).data, w, h), w, h, [frameNo++ % 2], 4);
+    if (res.length) onDecoded(res.map(function (r) { return { text: r.text, pts: r.points.map(function (q) { return [q[0] * k, q[1] * k]; }) }; }));
+    else if (Date.now() - lastHit > 400) drawOutlines(null);
     setTimeout(loop, 0);
   }
 
@@ -1156,16 +1286,16 @@ var ZipAes = (function () {
         var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
         var cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, h); cx.drawImage(im, 0, 0, w, h);
         var fallback = function () {
-          var r = QRDec.decode(QRDec.rgbaToGray(cx.getImageData(0, 0, w, h).data, w, h), w, h);
-          URL.revokeObjectURL(url); resolve(r ? r.text : null);
+          var r = QRDec.decodeAll(QRDec.rgbaToGray(cx.getImageData(0, 0, w, h).data, w, h), w, h, null, 8);
+          URL.revokeObjectURL(url); resolve(r.map(function (x) { return x.text; }));
         };
         if (!detector) return fallback();
         detector.detect(cv).then(function (codes) {
-          var q = codes && codes.filter(function (c) { return c.rawValue; })[0];
-          if (q) { URL.revokeObjectURL(url); resolve(q.rawValue); } else fallback();
+          var q = (codes || []).filter(function (c) { return c.rawValue; }).map(function (c) { return c.rawValue; });
+          if (q.length) { URL.revokeObjectURL(url); resolve(q); } else fallback();
         }, fallback);
       };
-      im.onerror = function () { URL.revokeObjectURL(url); resolve(null); };
+      im.onerror = function () { URL.revokeObjectURL(url); resolve([]); };
       im.src = url;
     });
   }
@@ -1174,12 +1304,23 @@ var ZipAes = (function () {
     this.value = '';
     files.forEach(function (f) {
       chain = chain.then(function () {
+        if (/\.qrfe$/i.test(f.name)) {
+          return f.arrayBuffer().then(function (b) {
+            var u = new Uint8Array(b);
+            if (!Qrfe.is(u)) { bad++; return; }
+            okN++; stop(); showEncrypted(u, f.name, 'Encrypted file opened');
+          });
+        }
         if (/\.txt$/i.test(f.name) || f.type === 'text/plain') {
           return f.text().then(function (t) {
             t.split(/\r?\n/).forEach(function (line) { line = line.trim(); if (line) { if (handleText(line).ok) okN++; else bad++; } });
           });
         }
-        return decodeImageFile(f).then(function (t) { if (t !== null && handleText(t).ok) okN++; else bad++; });
+        return decodeImageFile(f).then(function (texts) {
+          var any = false;
+          texts.forEach(function (t) { if (handleText(t).ok) { okN++; any = true; } });
+          if (!any) bad++;
+        });
       }).then(function () { $('last').textContent = 'Import: ' + okN + ' packet(s) read' + (bad ? ', ' + bad + ' failed' : ''); });
     });
   };
@@ -1190,7 +1331,7 @@ var ZipAes = (function () {
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText($('missing').textContent).then(function () { $('last').textContent = 'List copied: paste it into the "Packets" field of the slideshow'; });
   };
 
-  restore();
+  restore().then(updateInfo);
   updateInfo();
   window.QRF1Receiver = { handleText: handleText };
 })();
