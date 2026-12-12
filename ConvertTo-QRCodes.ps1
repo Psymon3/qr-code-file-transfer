@@ -59,7 +59,7 @@
 
 .EXAMPLE
     .\ConvertTo-QRCodes.ps1 -Path .\secret.txt
-    Demande un mot de passe et transmet secret.txt.zip, une archive chiffrée en AES-256.
+    Demande un mot de passe et transmet archive-secret.zip (qui contient secret.txt), une archive chiffrée en AES-256.
 
 .EXAMPLE
     .\ConvertTo-QRCodes.ps1 -Path C:\temp\photo.jpg -ChunkSize 300 -ErrorCorrection Q -Format Html
@@ -991,7 +991,9 @@ $zipBytes = New-AesZip $fileBytes $item.Name $pwBytes $item.LastWriteTime
 [Array]::Clear($pwBytes, 0, $pwBytes.Length)
 [Array]::Clear($fileBytes, 0, $fileBytes.Length)       # efface la copie en clair en mémoire
 $fileBytes = $zipBytes
-$displayName = $item.Name + '.zip'
+$baseName = [System.IO.Path]::GetFileNameWithoutExtension($item.Name)
+if (-not $baseName) { $baseName = $item.Name.TrimStart('.') }   # ex. .env
+$displayName = 'archive-' + $baseName + '.zip'   # ex. secret.txt -> archive-secret.zip (secret.txt à l'intérieur)
 
 $sha = [System.Security.Cryptography.SHA256]::Create()
 try { $hash = $sha.ComputeHash($fileBytes) } finally { $sha.Dispose() }

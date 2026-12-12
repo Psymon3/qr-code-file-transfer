@@ -42,7 +42,7 @@ Le format impose les choix suivants :
 - **Intégrité.** Un code HMAC-SHA1 détecte toute modification ou un mauvais mot de passe.
 - **Ce qui reste visible.** Comme dans toute archive ZIP chiffrée, le **nom du fichier** et sa **taille d'origine** apparaissent en clair dans les en-têtes de l'archive. Le contenu, lui, est chiffré.
 
-Le manifeste (paquet 0) décrit l'archive : `name` = `<fichier>.zip`, et `size`/`sha256` sont ceux de l'archive chiffrée. Il ajoute aussi `"container":"zip-aes256"`.
+Le manifeste (paquet 0) décrit l'archive : `name` = `archive-<nom sans extension>.zip` (ex. `archive-secret.zip`, qui contient `secret.txt`), et `size`/`sha256` sont ceux de l'archive chiffrée. Il ajoute aussi `"container":"zip-aes256"`.
 
 ### Ce qui est produit
 
@@ -78,12 +78,12 @@ Pourquoi Base45 : tous les caractères (`0-9 A-Z espace $ % * + - . / :`) appart
 `DONNEES` décodé = JSON UTF-8, par exemple :
 
 ```json
-{"format":"QRF1","name":"secret.txt.zip","size":172,"sha256":"2ebe…1559","encoding":"none","payload":172,"chunk":500,"packets":2,"container":"zip-aes256"}
+{"format":"QRF1","name":"archive-secret.zip","size":172,"sha256":"2ebe…1559","encoding":"none","payload":172,"chunk":500,"packets":2,"container":"zip-aes256"}
 ```
 
 | Clé | Signification |
 |---|---|
-| `name` | Nom de l'archive transmise (`<fichier>.zip`) |
+| `name` | Nom de l'archive transmise (`archive-<nom sans extension>.zip`) |
 | `size` | Taille de l'archive chiffrée, en octets |
 | `sha256` | SHA-256 de l'archive chiffrée, en hex minuscules |
 | `encoding` | `none` : l'archive ZIP est déjà compressée avant chiffrement. La valeur `gzip` est réservée aux anciennes séries non chiffrées. |
