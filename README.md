@@ -64,6 +64,9 @@ The page contains no data and sends nothing over the network: everything happens
 ## Useful settings
 
 ```powershell
+# Quick: only the animated GIF, written in the current folder
+.\file-to-qr-codes.ps1 -Path .\secret.txt -Quick
+
 # Less dense QR codes (easier to read), more error correction, HTML slideshow only
 .\file-to-qr-codes.ps1 -Path .\photo.jpg -ChunkSize 300 -ErrorCorrection Q -Format Html
 
@@ -84,6 +87,7 @@ The page contains no data and sends nothing over the network: everything happens
 | `-OutputName` | `archive-<name>.zip` | Name of the transferred archive, e.g. `perso-myarchive.zip` |
 | `-Encryption` | Zip | `Gcm` for the stronger AES-256-GCM mode (see Security) |
 | `-QrPerScreen` | 1 | QR codes per screen in the slideshow and per GIF frame: 1, 2 or 4 |
+| `-Quick` | off | Only writes the animated GIF, in the current folder: no `QR_Output` folder, PNG, HTML or text files. Never replaces an existing GIF (adds the ID instead) |
 
 The full list is in [FORMAT.md](FORMAT.md). Rule of thumb: about 2 QR codes per KB with the default settings.
 
