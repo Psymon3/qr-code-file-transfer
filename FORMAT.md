@@ -4,6 +4,8 @@ The script always asks for a password and always encrypts the file (see "Encrypt
 
 100 % native PowerShell script (Windows PowerShell 5.1 or PowerShell 7+). No module, no DLL, no network call: the QR encoder (Reed-Solomon, masks, versions 1 to 40), the PNG writer and the animated GIF writer are coded in the script.
 
+Linux equivalent: `file-to-qr-codes.sh` (bash + `python3` standard library + `qrencode`, all local, no network call) produces the same outputs, with GNU-style options mapped one to one on the parameters below (`-c`/`--chunk-size` for `-ChunkSize`, etc., see `./file-to-qr-codes.sh --help` and the README, section "Linux").
+
 Browser equivalent: `file-to-qr-codes.html` produces exactly the same outputs (same packet format, same containers, same slideshow), with the same options as the parameters below, entirely in the browser's memory. See the README, section "Encoding in the browser".
 
 ## Usage
