@@ -875,15 +875,22 @@ $script:HtmlTemplate = @'
 html,body{margin:0;height:100%;background:#fff;color:#222;font-family:"Segoe UI",Arial,sans-serif}
 #wrap{display:flex;flex-direction:column;height:100%}
 #stage{flex:1;min-height:0;display:grid;gap:8px;padding:8px;box-sizing:border-box;place-content:center}
-#stage img{min-width:0;min-height:0;height:100%;width:100%;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges}
-#stage img.off{visibility:hidden}
+.cell{display:flex;flex-direction:column;align-items:center;min-width:0;min-height:0}
+.cell img{display:block;image-rendering:pixelated;image-rendering:crisp-edges}
+.cell span{display:none;font-size:12px;line-height:14px;height:14px;color:#666}
+#stage.grid .cell span{display:block}
+.cell.off{visibility:hidden}
 #bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-top:1px solid #ddd;font-size:14px}
 #count{font-weight:600;font-size:16px;min-width:11em}
 button{font:inherit;padding:4px 12px;cursor:pointer}
-input{font:inherit}
+input,select{font:inherit}
 #delay{width:6em}
 #only{width:12em}
+#sizebox button{padding:4px 9px}
 #info{color:#666;margin-left:auto}
+#keys{color:#666;font-size:12px}
+#goto{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#ffe066;color:#222;font-size:28px;font-weight:600;padding:6px 18px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.25);display:none}
+.hide{display:none!important}
 </style>
 </head>
 <body>
@@ -891,63 +898,107 @@ input{font:inherit}
   <div id="stage"></div>
   <div id="bar">
     <span id="count"></span>
-    <button id="prev" title="Left arrow">&#9664;</button>
+    <button id="prev" title="Left arrow, - (numpad)">&#9664;</button>
     <button id="play" title="Space">Pause</button>
-    <button id="next" title="Right arrow">&#9654;</button>
-    <label>Per screen <select id="per"><option>1</option><option>2</option><option>4</option></select></label>
+    <button id="next" title="Right arrow, + (numpad)">&#9654;</button>
+    <label title=". (numpad) or G">View <select id="view"><option value="slide">Slideshow</option><option value="grid">Grid (many per page)</option></select></label>
+    <label id="perbox">Per screen <select id="per"><option>1</option><option>2</option><option>4</option></select></label>
+    <span id="sizebox" class="hide">QR size <button id="smaller" title="/ (numpad)">&#8722;</button> <button id="bigger" title="* (numpad)">+</button> <span id="fit"></span></span>
     <label>Delay <input id="delay" type="number" min="50" max="60000" step="50" value="__DELAY__"> ms</label>
     <label>Packets <input id="only" type="text" placeholder="all (e.g. 0,3,7-9)"></label>
     <button id="fs" title="F">Full screen</button>
+    <span id="keys" class="hide">Keys (numpad too): + &#8722; or arrows: page &#183; number then Enter: go to page &#183; * /: QR size &#183; .: view</span>
     <span id="info">__NAME__ &#183; __SIZE__ bytes &#183; __TOTAL__ packets &#183; QR v__VERSION__-__ECL__ &#183; ID __ID__</span>
   </div>
 </div>
+<div id="goto"></div>
 <script>
 var F=[
 __FRAMES__
 ];
-var list=[],pos=0,timer=null,playing=true,imgs=[];
-var stage=document.getElementById('stage'),cnt=document.getElementById('count'),
-    delay=document.getElementById('delay'),only=document.getElementById('only'),
-    play=document.getElementById('play'),per=document.getElementById('per');
+// Modules across one QR image, quiet zone included: the grid keeps at least 'mod' screen pixels per module.
+var MODS=+'__MODULES__'||(17+4*(+'__VERSION__'||10)+8),GAP=8,LAB=14;
+var list=[],pos=0,timer=null,playing=true,cells=[],mode='slide',K=1,mod=4,buf='';
+function $(id){return document.getElementById(id);}
+var stage=$('stage'),cnt=$('count'),delay=$('delay'),only=$('only'),play=$('play'),per=$('per'),view=$('view'),gotoBox=$('goto');
 per.value='__PERSCREEN__';
-function n(){return Math.max(1,Math.min(+per.value||1,list.length||1));}
-function layout(){var k=n(),wide=stage.clientWidth>=stage.clientHeight;
-  var c=k===1?1:k===2?(wide?2:1):2,r=Math.ceil(k/c);
-  var side=Math.max(20,Math.floor(Math.min((stage.clientWidth-16-8*(c-1))/c,(stage.clientHeight-16-8*(r-1))/r)));
-  stage.style.gridTemplateColumns='repeat('+c+','+side+'px)';stage.style.gridTemplateRows='repeat('+r+','+side+'px)';
-  while(imgs.length<k){var im=document.createElement('img');im.alt='QR code';stage.appendChild(im);imgs.push(im);}
-  while(imgs.length>k)stage.removeChild(imgs.pop());}
+function n(){return mode==='grid'?K:Math.max(1,Math.min(+per.value||1,list.length||1));}
+function layout(){var W=stage.clientWidth-16,H=stage.clientHeight-16,k,c,r,side,lab=0;
+  if(mode==='grid'){lab=LAB;var min=mod*MODS;
+    var cm=Math.max(1,Math.floor((W+GAP)/(min+GAP))),rm=Math.max(1,Math.floor((H+GAP)/(min+lab+GAP)));
+    k=Math.max(1,Math.min(cm*rm,list.length));side=0;
+    for(var cc=1;cc<=k;cc++){var rr=Math.ceil(k/cc),s=Math.floor(Math.min((W-GAP*(cc-1))/cc,(H-GAP*(rr-1))/rr-lab));
+      if(s>side){side=s;c=cc;r=rr;}}
+    K=k;pos=Math.floor(pos/k)*k;
+    $('fit').textContent='('+k+' per page)';}
+  else{k=n();var wide=W>=H;c=k===1?1:k===2?(wide?2:1):2;r=Math.ceil(k/c);
+    side=Math.floor(Math.min((W-GAP*(c-1))/c,(H-GAP*(r-1))/r));}
+  side=Math.max(20,side);
+  stage.style.gridTemplateColumns='repeat('+c+','+side+'px)';stage.style.gridTemplateRows='repeat('+r+','+(side+lab)+'px)';
+  while(cells.length<k){var d=document.createElement('div'),im=document.createElement('img'),sp=document.createElement('span');
+    d.className='cell';im.alt='QR code';d.appendChild(im);d.appendChild(sp);stage.appendChild(d);cells.push(d);}
+  while(cells.length>k)stage.removeChild(cells.pop());
+  for(var j=0;j<cells.length;j++){var m=cells[j].firstChild;m.style.width=m.style.height=side+'px';}}
 function all(){var a=[];for(var i=0;i<F.length;i++)a.push(i);return a;}
 function parse(s){var r=[],seen={};s.split(/[,; ]+/).forEach(function(p){
   if(!p)return;var m=p.match(/^(\d+)(?:-(\d+))?$/);if(!m)return;
   var a=+m[1],b=m[2]===undefined?a:+m[2];if(a>b){var t=a;a=b;b=t;}
   for(var i=a;i<=b&&i<F.length;i++)if(!seen[i]){seen[i]=1;r.push(i);}});
   r.sort(function(x,y){return x-y;});return r.length?r:all();}
+function pages(){return Math.max(1,Math.ceil(list.length/K));}
 function show(){var k=n(),shown=[];
-  for(var j=0;j<imgs.length;j++){var p=pos+j;
-    if(j<k&&(p<list.length||list.length>k)){var i=list[p%list.length];imgs[j].src=F[i];imgs[j].className='';shown.push(i);}
-    else imgs[j].className='off';}
-  cnt.textContent=(shown.length>1?'Packets '+shown.join(', '):'Packet '+shown[0])+' / '+(F.length-1)+
+  for(var j=0;j<cells.length;j++){var p=pos+j,c=cells[j];
+    if(j<k&&(p<list.length||(mode!=='grid'&&list.length>k))){var i=list[p%list.length];
+      c.firstChild.src=F[i];c.lastChild.textContent='#'+i;c.className='cell';shown.push(i);}
+    else c.className='cell off';}
+  if(mode==='grid')cnt.textContent='Page '+(Math.floor(pos/K)+1)+' / '+pages()+' \u00b7 packets '+shown[0]+
+    (shown.length>1?(list.length<F.length?' \u2026 ':'\u2013')+shown[shown.length-1]:'')+' / '+(F.length-1);
+  else cnt.textContent=(shown.length>1?'Packets '+shown.join(', '):'Packet '+shown[0])+' / '+(F.length-1)+
     (list.length<F.length?'  ('+(pos+1)+'/'+list.length+')':'');}
-function step(d){pos=(pos+d*n()+list.length*n())%list.length;show();}
+function step(d){if(mode==='grid'){var P=pages();pos=((Math.floor(pos/K)+d)%P+P)%P*K;}
+  else pos=(pos+d*n()+list.length*n())%list.length;show();}
+function jump(end){pos=end?(mode==='grid'?(pages()-1)*K:Math.max(0,list.length-n())):0;show();}
+function go(num){if(mode==='grid')pos=(Math.min(Math.max(num,1),pages())-1)*K;
+  else{var i=0;while(i<list.length-1&&list[i]<num)i++;pos=i;}show();}
 function schedule(){clearInterval(timer);timer=null;
   if(playing)timer=setInterval(function(){step(1);},Math.max(50,+delay.value||800));
   play.textContent=playing?'Pause':'Play';}
 function toggle(){playing=!playing;schedule();}
-document.getElementById('prev').onclick=function(){step(-1);};
-document.getElementById('next').onclick=function(){step(1);};
+function setMode(m){mode=m;view.value=m;var g=m==='grid';
+  stage.className=g?'grid':'';$('perbox').classList.toggle('hide',g);$('sizebox').classList.toggle('hide',!g);$('keys').classList.toggle('hide',!g);
+  if(g)playing=false;layout();show();schedule();}
+function resize(d){var o=K;   // change the minimum module size until the number per page changes
+  do{mod+=d;layout();}while(K===o&&mod>2&&mod<40);if(K===o){mod=Math.max(2,Math.min(40,mod));}show();}
+function setBuf(s){buf=s;gotoBox.textContent=(mode==='grid'?'Page ':'Packet ')+buf+'_';gotoBox.style.display=buf?'block':'none';}
+$('prev').onclick=function(){step(-1);};
+$('next').onclick=function(){step(1);};
+$('smaller').onclick=function(){resize(-1);};
+$('bigger').onclick=function(){resize(1);};
 play.onclick=toggle;
 delay.onchange=schedule;
 only.onchange=function(){list=parse(only.value);pos=0;layout();show();schedule();};
-per.onchange=function(){pos=0;layout();show();};
-window.addEventListener('resize',function(){layout();});
-document.getElementById('fs').onclick=function(){var e=document.documentElement;
+per.onchange=function(){pos=0;layout();show();per.blur();};
+view.onchange=function(){setMode(view.value);view.blur();};
+window.addEventListener('resize',function(){layout();show();});
+$('fs').onclick=function(){var e=document.documentElement;
   if(!document.fullscreenElement){if(e.requestFullscreen)e.requestFullscreen();}else document.exitFullscreen();};
-document.addEventListener('keydown',function(e){if(e.target.tagName==='INPUT')return;
-  if(e.key===' '){toggle();e.preventDefault();}
-  else if(e.key==='ArrowRight')step(1);else if(e.key==='ArrowLeft')step(-1);
-  else if(e.key==='f'||e.key==='F')document.getElementById('fs').click();});
-list=all();layout();show();schedule();
+document.addEventListener('keydown',function(e){if(e.target.tagName==='INPUT'||e.ctrlKey||e.altKey||e.metaKey)return;
+  var k=e.key,h=true;
+  if(/^[0-9]$/.test(k)){if(buf.length<6)setBuf(buf+k);}
+  else if(k==='Backspace'&&buf)setBuf(buf.slice(0,-1));
+  else if(k==='Escape'&&buf)setBuf('');
+  else if(k==='Enter'){if(buf){var v=+buf;setBuf('');go(v);}else step(1);}
+  else if(k===' '||k==='Insert')toggle();
+  else if(k==='ArrowRight'||k==='ArrowDown'||k==='PageDown'||k==='+')step(1);
+  else if(k==='ArrowLeft'||k==='ArrowUp'||k==='PageUp'||k==='-')step(-1);
+  else if(k==='Home')jump(0);else if(k==='End')jump(1);
+  else if(k==='*'){if(mode==='grid')resize(1);}
+  else if(k==='/'){if(mode==='grid')resize(-1);}
+  else if(k==='.'||k===','||k==='Delete'||k==='Decimal'||e.code==='NumpadDecimal'||k==='g'||k==='G')setMode(mode==='grid'?'slide':'grid');
+  else if(k==='f'||k==='F')$('fs').click();
+  else h=false;
+  if(h)e.preventDefault();});
+list=all();setMode('slide');
 </script>
 </body>
 </html>
@@ -1392,6 +1443,7 @@ if ($wantHtml) {
     $html = $html.Replace('__ID__', $fileId)
     $html = $html.Replace('__DELAY__', [string]$FrameDelayMs)
     $html = $html.Replace('__PERSCREEN__', [string]$QrPerScreen)
+    $html = $html.Replace('__MODULES__', [string]($n + 2 * $Border))
     $html = $html.Replace('__FRAMES__', [string]::Join(",`n", $dataUris.ToArray()))
     $htmlPath = Join-Path $OutputDirectory "$outBase.html"
     [System.IO.File]::WriteAllText($htmlPath, $html, $utf8)

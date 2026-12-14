@@ -49,14 +49,20 @@ footer a{color:#58a6ff}
 #show{position:fixed;inset:0;background:#fff;color:#222;display:none;flex-direction:column;z-index:10;font-family:"Segoe UI",Arial,sans-serif}
 #show.on{display:flex}
 #stage{flex:1;min-height:0;display:grid;gap:8px;padding:8px;place-content:center}
-#stage img{min-width:0;min-height:0;height:100%;width:100%;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges}
-#stage img.off{visibility:hidden}
+#stage .cell{display:flex;flex-direction:column;align-items:center;min-width:0;min-height:0}
+#stage .cell img{display:block;image-rendering:pixelated;image-rendering:crisp-edges}
+#stage .cell span{display:none;font-size:12px;line-height:14px;height:14px;color:#666}
+#stage.grid .cell span{display:block}
+#stage .cell.off{visibility:hidden}
 #sbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-top:1px solid #ddd;font-size:14px}
 #sbar button,#sbar input,#sbar select{font:inherit;padding:4px 10px;width:auto;background:#fff;color:#222;border:1px solid #bbb;border-radius:4px}
 #scount{font-weight:600;font-size:16px;min-width:11em}
 #sdelay{width:6em!important}
 #sonly{width:12em!important}
+#skeys{color:#666;font-size:12px}
 #sclose{margin-left:auto}
+#sgoto{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#ffe066;color:#222;font-size:28px;font-weight:600;padding:6px 18px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.25);display:none;z-index:11}
+#show .hide{display:none!important}
 </style>
 </head>
 <body>
@@ -149,15 +155,19 @@ footer a{color:#58a6ff}
   <div id="stage"></div>
   <div id="sbar">
     <span id="scount"></span>
-    <button id="sprev" title="Left arrow">&#9664;</button>
+    <button id="sprev" title="Left arrow, - (numpad)">&#9664;</button>
     <button id="splay" title="Space">Pause</button>
-    <button id="snext" title="Right arrow">&#9654;</button>
-    <label>Per screen <select id="sper"><option>1</option><option>2</option><option>4</option></select></label>
+    <button id="snext" title="Right arrow, + (numpad)">&#9654;</button>
+    <label title=". (numpad) or G">View <select id="sview"><option value="slide">Slideshow</option><option value="grid">Grid (many per page)</option></select></label>
+    <label id="sperbox">Per screen <select id="sper"><option>1</option><option>2</option><option>4</option></select></label>
+    <span id="ssizebox" class="hide">QR size <button id="ssmaller" title="/ (numpad)">&#8722;</button> <button id="sbigger" title="* (numpad)">+</button> <span id="sfit"></span></span>
     <label>Delay <input id="sdelay" type="number" min="50" max="60000" step="50" value="800"> ms</label>
     <label>Packets <input id="sonly" type="text" placeholder="all (e.g. 0,3,7-9)"></label>
     <button id="sfs" title="F">Full screen</button>
+    <span id="skeys" class="hide">Keys (numpad too): + &#8722; or arrows: page &#183; number then Enter: go to page &#183; * /: QR size &#183; .: view</span>
     <button id="sclose" title="Esc">Close</button>
   </div>
+  <div id="sgoto"></div>
 </div>
 
 <script>
@@ -720,7 +730,7 @@ function b64(bytes) {
 function htmlEncode(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 
 // Standalone slideshow: the exact template of file-to-qr-codes.ps1.
-var SLIDESHOW_TEMPLATE = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'\">\n<title>QR &#8211; __NAME__<\/title>\n<style>\nhtml,body{margin:0;height:100%;background:#fff;color:#222;font-family:\"Segoe UI\",Arial,sans-serif}\n#wrap{display:flex;flex-direction:column;height:100%}\n#stage{flex:1;min-height:0;display:grid;gap:8px;padding:8px;box-sizing:border-box;place-content:center}\n#stage img{min-width:0;min-height:0;height:100%;width:100%;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges}\n#stage img.off{visibility:hidden}\n#bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-top:1px solid #ddd;font-size:14px}\n#count{font-weight:600;font-size:16px;min-width:11em}\nbutton{font:inherit;padding:4px 12px;cursor:pointer}\ninput{font:inherit}\n#delay{width:6em}\n#only{width:12em}\n#info{color:#666;margin-left:auto}\n<\/style>\n<\/head>\n<body>\n<div id=\"wrap\">\n  <div id=\"stage\"><\/div>\n  <div id=\"bar\">\n    <span id=\"count\"><\/span>\n    <button id=\"prev\" title=\"Left arrow\">&#9664;<\/button>\n    <button id=\"play\" title=\"Space\">Pause<\/button>\n    <button id=\"next\" title=\"Right arrow\">&#9654;<\/button>\n    <label>Per screen <select id=\"per\"><option>1<\/option><option>2<\/option><option>4<\/option><\/select><\/label>\n    <label>Delay <input id=\"delay\" type=\"number\" min=\"50\" max=\"60000\" step=\"50\" value=\"__DELAY__\"> ms<\/label>\n    <label>Packets <input id=\"only\" type=\"text\" placeholder=\"all (e.g. 0,3,7-9)\"><\/label>\n    <button id=\"fs\" title=\"F\">Full screen<\/button>\n    <span id=\"info\">__NAME__ &#183; __SIZE__ bytes &#183; __TOTAL__ packets &#183; QR v__VERSION__-__ECL__ &#183; ID __ID__<\/span>\n  <\/div>\n<\/div>\n<script>\nvar F=[\n__FRAMES__\n];\nvar list=[],pos=0,timer=null,playing=true,imgs=[];\nvar stage=document.getElementById('stage'),cnt=document.getElementById('count'),\n    delay=document.getElementById('delay'),only=document.getElementById('only'),\n    play=document.getElementById('play'),per=document.getElementById('per');\nper.value='__PERSCREEN__';\nfunction n(){return Math.max(1,Math.min(+per.value||1,list.length||1));}\nfunction layout(){var k=n(),wide=stage.clientWidth>=stage.clientHeight;\n  var c=k===1?1:k===2?(wide?2:1):2,r=Math.ceil(k/c);\n  var side=Math.max(20,Math.floor(Math.min((stage.clientWidth-16-8*(c-1))/c,(stage.clientHeight-16-8*(r-1))/r)));\n  stage.style.gridTemplateColumns='repeat('+c+','+side+'px)';stage.style.gridTemplateRows='repeat('+r+','+side+'px)';\n  while(imgs.length<k){var im=document.createElement('img');im.alt='QR code';stage.appendChild(im);imgs.push(im);}\n  while(imgs.length>k)stage.removeChild(imgs.pop());}\nfunction all(){var a=[];for(var i=0;i<F.length;i++)a.push(i);return a;}\nfunction parse(s){var r=[],seen={};s.split(/[,; ]+/).forEach(function(p){\n  if(!p)return;var m=p.match(/^(\\d+)(?:-(\\d+))?$/);if(!m)return;\n  var a=+m[1],b=m[2]===undefined?a:+m[2];if(a>b){var t=a;a=b;b=t;}\n  for(var i=a;i<=b&&i<F.length;i++)if(!seen[i]){seen[i]=1;r.push(i);}});\n  r.sort(function(x,y){return x-y;});return r.length?r:all();}\nfunction show(){var k=n(),shown=[];\n  for(var j=0;j<imgs.length;j++){var p=pos+j;\n    if(j<k&&(p<list.length||list.length>k)){var i=list[p%list.length];imgs[j].src=F[i];imgs[j].className='';shown.push(i);}\n    else imgs[j].className='off';}\n  cnt.textContent=(shown.length>1?'Packets '+shown.join(', '):'Packet '+shown[0])+' / '+(F.length-1)+\n    (list.length<F.length?'  ('+(pos+1)+'/'+list.length+')':'');}\nfunction step(d){pos=(pos+d*n()+list.length*n())%list.length;show();}\nfunction schedule(){clearInterval(timer);timer=null;\n  if(playing)timer=setInterval(function(){step(1);},Math.max(50,+delay.value||800));\n  play.textContent=playing?'Pause':'Play';}\nfunction toggle(){playing=!playing;schedule();}\ndocument.getElementById('prev').onclick=function(){step(-1);};\ndocument.getElementById('next').onclick=function(){step(1);};\nplay.onclick=toggle;\ndelay.onchange=schedule;\nonly.onchange=function(){list=parse(only.value);pos=0;layout();show();schedule();};\nper.onchange=function(){pos=0;layout();show();};\nwindow.addEventListener('resize',function(){layout();});\ndocument.getElementById('fs').onclick=function(){var e=document.documentElement;\n  if(!document.fullscreenElement){if(e.requestFullscreen)e.requestFullscreen();}else document.exitFullscreen();};\ndocument.addEventListener('keydown',function(e){if(e.target.tagName==='INPUT')return;\n  if(e.key===' '){toggle();e.preventDefault();}\n  else if(e.key==='ArrowRight')step(1);else if(e.key==='ArrowLeft')step(-1);\n  else if(e.key==='f'||e.key==='F')document.getElementById('fs').click();});\nlist=all();layout();show();schedule();\n<\/script>\n<\/body>\n<\/html>";
+var SLIDESHOW_TEMPLATE = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'\">\n<title>QR &#8211; __NAME__<\/title>\n<style>\nhtml,body{margin:0;height:100%;background:#fff;color:#222;font-family:\"Segoe UI\",Arial,sans-serif}\n#wrap{display:flex;flex-direction:column;height:100%}\n#stage{flex:1;min-height:0;display:grid;gap:8px;padding:8px;box-sizing:border-box;place-content:center}\n.cell{display:flex;flex-direction:column;align-items:center;min-width:0;min-height:0}\n.cell img{display:block;image-rendering:pixelated;image-rendering:crisp-edges}\n.cell span{display:none;font-size:12px;line-height:14px;height:14px;color:#666}\n#stage.grid .cell span{display:block}\n.cell.off{visibility:hidden}\n#bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-top:1px solid #ddd;font-size:14px}\n#count{font-weight:600;font-size:16px;min-width:11em}\nbutton{font:inherit;padding:4px 12px;cursor:pointer}\ninput,select{font:inherit}\n#delay{width:6em}\n#only{width:12em}\n#sizebox button{padding:4px 9px}\n#info{color:#666;margin-left:auto}\n#keys{color:#666;font-size:12px}\n#goto{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#ffe066;color:#222;font-size:28px;font-weight:600;padding:6px 18px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.25);display:none}\n.hide{display:none!important}\n<\/style>\n<\/head>\n<body>\n<div id=\"wrap\">\n  <div id=\"stage\"><\/div>\n  <div id=\"bar\">\n    <span id=\"count\"><\/span>\n    <button id=\"prev\" title=\"Left arrow, - (numpad)\">&#9664;<\/button>\n    <button id=\"play\" title=\"Space\">Pause<\/button>\n    <button id=\"next\" title=\"Right arrow, + (numpad)\">&#9654;<\/button>\n    <label title=\". (numpad) or G\">View <select id=\"view\"><option value=\"slide\">Slideshow<\/option><option value=\"grid\">Grid (many per page)<\/option><\/select><\/label>\n    <label id=\"perbox\">Per screen <select id=\"per\"><option>1<\/option><option>2<\/option><option>4<\/option><\/select><\/label>\n    <span id=\"sizebox\" class=\"hide\">QR size <button id=\"smaller\" title=\"/ (numpad)\">&#8722;<\/button> <button id=\"bigger\" title=\"* (numpad)\">+<\/button> <span id=\"fit\"><\/span><\/span>\n    <label>Delay <input id=\"delay\" type=\"number\" min=\"50\" max=\"60000\" step=\"50\" value=\"__DELAY__\"> ms<\/label>\n    <label>Packets <input id=\"only\" type=\"text\" placeholder=\"all (e.g. 0,3,7-9)\"><\/label>\n    <button id=\"fs\" title=\"F\">Full screen<\/button>\n    <span id=\"keys\" class=\"hide\">Keys (numpad too): + &#8722; or arrows: page &#183; number then Enter: go to page &#183; * /: QR size &#183; .: view<\/span>\n    <span id=\"info\">__NAME__ &#183; __SIZE__ bytes &#183; __TOTAL__ packets &#183; QR v__VERSION__-__ECL__ &#183; ID __ID__<\/span>\n  <\/div>\n<\/div>\n<div id=\"goto\"><\/div>\n<script>\nvar F=[\n__FRAMES__\n];\n// Modules across one QR image, quiet zone included: the grid keeps at least 'mod' screen pixels per module.\nvar MODS=+'__MODULES__'||(17+4*(+'__VERSION__'||10)+8),GAP=8,LAB=14;\nvar list=[],pos=0,timer=null,playing=true,cells=[],mode='slide',K=1,mod=4,buf='';\nfunction $(id){return document.getElementById(id);}\nvar stage=$('stage'),cnt=$('count'),delay=$('delay'),only=$('only'),play=$('play'),per=$('per'),view=$('view'),gotoBox=$('goto');\nper.value='__PERSCREEN__';\nfunction n(){return mode==='grid'?K:Math.max(1,Math.min(+per.value||1,list.length||1));}\nfunction layout(){var W=stage.clientWidth-16,H=stage.clientHeight-16,k,c,r,side,lab=0;\n  if(mode==='grid'){lab=LAB;var min=mod*MODS;\n    var cm=Math.max(1,Math.floor((W+GAP)/(min+GAP))),rm=Math.max(1,Math.floor((H+GAP)/(min+lab+GAP)));\n    k=Math.max(1,Math.min(cm*rm,list.length));side=0;\n    for(var cc=1;cc<=k;cc++){var rr=Math.ceil(k/cc),s=Math.floor(Math.min((W-GAP*(cc-1))/cc,(H-GAP*(rr-1))/rr-lab));\n      if(s>side){side=s;c=cc;r=rr;}}\n    K=k;pos=Math.floor(pos/k)*k;\n    $('fit').textContent='('+k+' per page)';}\n  else{k=n();var wide=W>=H;c=k===1?1:k===2?(wide?2:1):2;r=Math.ceil(k/c);\n    side=Math.floor(Math.min((W-GAP*(c-1))/c,(H-GAP*(r-1))/r));}\n  side=Math.max(20,side);\n  stage.style.gridTemplateColumns='repeat('+c+','+side+'px)';stage.style.gridTemplateRows='repeat('+r+','+(side+lab)+'px)';\n  while(cells.length<k){var d=document.createElement('div'),im=document.createElement('img'),sp=document.createElement('span');\n    d.className='cell';im.alt='QR code';d.appendChild(im);d.appendChild(sp);stage.appendChild(d);cells.push(d);}\n  while(cells.length>k)stage.removeChild(cells.pop());\n  for(var j=0;j<cells.length;j++){var m=cells[j].firstChild;m.style.width=m.style.height=side+'px';}}\nfunction all(){var a=[];for(var i=0;i<F.length;i++)a.push(i);return a;}\nfunction parse(s){var r=[],seen={};s.split(/[,; ]+/).forEach(function(p){\n  if(!p)return;var m=p.match(/^(\\d+)(?:-(\\d+))?$/);if(!m)return;\n  var a=+m[1],b=m[2]===undefined?a:+m[2];if(a>b){var t=a;a=b;b=t;}\n  for(var i=a;i<=b&&i<F.length;i++)if(!seen[i]){seen[i]=1;r.push(i);}});\n  r.sort(function(x,y){return x-y;});return r.length?r:all();}\nfunction pages(){return Math.max(1,Math.ceil(list.length/K));}\nfunction show(){var k=n(),shown=[];\n  for(var j=0;j<cells.length;j++){var p=pos+j,c=cells[j];\n    if(j<k&&(p<list.length||(mode!=='grid'&&list.length>k))){var i=list[p%list.length];\n      c.firstChild.src=F[i];c.lastChild.textContent='#'+i;c.className='cell';shown.push(i);}\n    else c.className='cell off';}\n  if(mode==='grid')cnt.textContent='Page '+(Math.floor(pos/K)+1)+' / '+pages()+' \\u00b7 packets '+shown[0]+\n    (shown.length>1?(list.length<F.length?' \\u2026 ':'\\u2013')+shown[shown.length-1]:'')+' / '+(F.length-1);\n  else cnt.textContent=(shown.length>1?'Packets '+shown.join(', '):'Packet '+shown[0])+' / '+(F.length-1)+\n    (list.length<F.length?'  ('+(pos+1)+'/'+list.length+')':'');}\nfunction step(d){if(mode==='grid'){var P=pages();pos=((Math.floor(pos/K)+d)%P+P)%P*K;}\n  else pos=(pos+d*n()+list.length*n())%list.length;show();}\nfunction jump(end){pos=end?(mode==='grid'?(pages()-1)*K:Math.max(0,list.length-n())):0;show();}\nfunction go(num){if(mode==='grid')pos=(Math.min(Math.max(num,1),pages())-1)*K;\n  else{var i=0;while(i<list.length-1&&list[i]<num)i++;pos=i;}show();}\nfunction schedule(){clearInterval(timer);timer=null;\n  if(playing)timer=setInterval(function(){step(1);},Math.max(50,+delay.value||800));\n  play.textContent=playing?'Pause':'Play';}\nfunction toggle(){playing=!playing;schedule();}\nfunction setMode(m){mode=m;view.value=m;var g=m==='grid';\n  stage.className=g?'grid':'';$('perbox').classList.toggle('hide',g);$('sizebox').classList.toggle('hide',!g);$('keys').classList.toggle('hide',!g);\n  if(g)playing=false;layout();show();schedule();}\nfunction resize(d){var o=K;   // change the minimum module size until the number per page changes\n  do{mod+=d;layout();}while(K===o&&mod>2&&mod<40);if(K===o){mod=Math.max(2,Math.min(40,mod));}show();}\nfunction setBuf(s){buf=s;gotoBox.textContent=(mode==='grid'?'Page ':'Packet ')+buf+'_';gotoBox.style.display=buf?'block':'none';}\n$('prev').onclick=function(){step(-1);};\n$('next').onclick=function(){step(1);};\n$('smaller').onclick=function(){resize(-1);};\n$('bigger').onclick=function(){resize(1);};\nplay.onclick=toggle;\ndelay.onchange=schedule;\nonly.onchange=function(){list=parse(only.value);pos=0;layout();show();schedule();};\nper.onchange=function(){pos=0;layout();show();per.blur();};\nview.onchange=function(){setMode(view.value);view.blur();};\nwindow.addEventListener('resize',function(){layout();show();});\n$('fs').onclick=function(){var e=document.documentElement;\n  if(!document.fullscreenElement){if(e.requestFullscreen)e.requestFullscreen();}else document.exitFullscreen();};\ndocument.addEventListener('keydown',function(e){if(e.target.tagName==='INPUT'||e.ctrlKey||e.altKey||e.metaKey)return;\n  var k=e.key,h=true;\n  if(/^[0-9]$/.test(k)){if(buf.length<6)setBuf(buf+k);}\n  else if(k==='Backspace'&&buf)setBuf(buf.slice(0,-1));\n  else if(k==='Escape'&&buf)setBuf('');\n  else if(k==='Enter'){if(buf){var v=+buf;setBuf('');go(v);}else step(1);}\n  else if(k===' '||k==='Insert')toggle();\n  else if(k==='ArrowRight'||k==='ArrowDown'||k==='PageDown'||k==='+')step(1);\n  else if(k==='ArrowLeft'||k==='ArrowUp'||k==='PageUp'||k==='-')step(-1);\n  else if(k==='Home')jump(0);else if(k==='End')jump(1);\n  else if(k==='*'){if(mode==='grid')resize(1);}\n  else if(k==='/'){if(mode==='grid')resize(-1);}\n  else if(k==='.'||k===','||k==='Delete'||k==='Decimal'||e.code==='NumpadDecimal'||k==='g'||k==='G')setMode(mode==='grid'?'slide':'grid');\n  else if(k==='f'||k==='F')$('fs').click();\n  else h=false;\n  if(h)e.preventDefault();});\nlist=all();setMode('slide');\n<\/script>\n<\/body>\n<\/html>";
 
 // =====================================================================================
 //  User interface
@@ -886,7 +896,7 @@ async function generate() {
       html = SLIDESHOW_TEMPLATE.split('__NAME__').join(htmlEncode(displayName))
         .split('__SIZE__').join(String(archive.length)).split('__TOTAL__').join(String(total))
         .split('__VERSION__').join(String(ver)).split('__ECL__').join(o.ecl).split('__ID__').join(fileId)
-        .split('__DELAY__').join(String(o.delay)).split('__PERSCREEN__').join(String(o.per))
+        .split('__DELAY__').join(String(o.delay)).split('__PERSCREEN__').join(String(o.per)).split('__MODULES__').join(String(n + 2 * o.border))
         .split('__FRAMES__').join(uris.join(',\n'));
     }
     var pad = Math.max(4, String(total - 1).length);
@@ -894,7 +904,7 @@ async function generate() {
       fileId: fileId, total: total, ver: ver, ecl: o.ecl, n: n, container: container, displayName: displayName, outBase: outBase,
       size: archive.length, sha: shaHex, manifest: manifest, packetsTxt: frames.join('\r\n') + '\r\n', quick: o.quick,
       pngs: wantPng ? pngs : null, slidePngs: pngs.length ? pngs : null, gif: gif, html: html, pad: pad,
-      thumb: thumbPng, per: o.per, delay: o.delay, archive: archive, origName: f.name, origSize: f.size, enc: o.enc, iter: o.iter
+      thumb: thumbPng, border: o.border, per: o.per, delay: o.delay, archive: archive, origName: f.name, origSize: f.size, enc: o.enc, iter: o.iter
     };
     setStatus('Done in ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s.', undefined);
     showResult();
@@ -972,15 +982,34 @@ function showResult() {
 }
 
 // ------------------------------------------------------------------ presenter (same behaviour as the slideshow)
-var P = { srcs: [], list: [], pos: 0, timer: null, playing: true, imgs: [] };
-function pn() { return Math.max(1, Math.min(+$('sper').value || 1, P.list.length || 1)); }
+var P = { srcs: [], list: [], pos: 0, timer: null, playing: true, cells: [], mode: 'slide', K: 1, mod: 4, mods: 33, buf: '' };
+var GAP = 8, LAB = 14;
+function pn() { return P.mode === 'grid' ? P.K : Math.max(1, Math.min(+$('sper').value || 1, P.list.length || 1)); }
 function playout() {
-  var st = $('stage'), k = pn(), wide = st.clientWidth >= st.clientHeight;
-  var c = k === 1 ? 1 : k === 2 ? (wide ? 2 : 1) : 2, r = Math.ceil(k / c);
-  var side = Math.max(20, Math.floor(Math.min((st.clientWidth - 16 - 8 * (c - 1)) / c, (st.clientHeight - 16 - 8 * (r - 1)) / r)));
-  st.style.gridTemplateColumns = 'repeat(' + c + ',' + side + 'px)'; st.style.gridTemplateRows = 'repeat(' + r + ',' + side + 'px)';
-  while (P.imgs.length < k) { var im = document.createElement('img'); im.alt = 'QR code'; st.appendChild(im); P.imgs.push(im); }
-  while (P.imgs.length > k) st.removeChild(P.imgs.pop());
+  var st = $('stage'), W = st.clientWidth - 16, H = st.clientHeight - 16, k, c, r, side, lab = 0;
+  if (P.mode === 'grid') {
+    // As many QR codes as fit with at least P.mod screen pixels per module, then the largest size for that count
+    lab = LAB; var min = P.mod * P.mods;
+    var cm = Math.max(1, Math.floor((W + GAP) / (min + GAP))), rm = Math.max(1, Math.floor((H + GAP) / (min + lab + GAP)));
+    k = Math.max(1, Math.min(cm * rm, P.list.length)); side = 0;
+    for (var cc = 1; cc <= k; cc++) {
+      var rr = Math.ceil(k / cc), s = Math.floor(Math.min((W - GAP * (cc - 1)) / cc, (H - GAP * (rr - 1)) / rr - lab));
+      if (s > side) { side = s; c = cc; r = rr; }
+    }
+    P.K = k; P.pos = Math.floor(P.pos / k) * k;
+    $('sfit').textContent = '(' + k + ' per page)';
+  } else {
+    k = pn(); var wide = W >= H; c = k === 1 ? 1 : k === 2 ? (wide ? 2 : 1) : 2; r = Math.ceil(k / c);
+    side = Math.floor(Math.min((W - GAP * (c - 1)) / c, (H - GAP * (r - 1)) / r));
+  }
+  side = Math.max(20, side);
+  st.style.gridTemplateColumns = 'repeat(' + c + ',' + side + 'px)'; st.style.gridTemplateRows = 'repeat(' + r + ',' + (side + lab) + 'px)';
+  while (P.cells.length < k) {
+    var d = document.createElement('div'), im = document.createElement('img'), sp = document.createElement('span');
+    d.className = 'cell'; im.alt = 'QR code'; d.appendChild(im); d.appendChild(sp); st.appendChild(d); P.cells.push(d);
+  }
+  while (P.cells.length > k) st.removeChild(P.cells.pop());
+  P.cells.forEach(function (cl) { cl.firstChild.style.width = cl.firstChild.style.height = side + 'px'; });
 }
 function pall() { var a = []; for (var i = 0; i < P.srcs.length; i++) a.push(i); return a; }
 function pparse(s) {
@@ -992,29 +1021,56 @@ function pparse(s) {
   });
   r.sort(function (x, y) { return x - y; }); return r.length ? r : pall();
 }
+function ppages() { return Math.max(1, Math.ceil(P.list.length / P.K)); }
 function pshow() {
-  var k = pn(), shown = [];
-  for (var j = 0; j < P.imgs.length; j++) {
-    var p = P.pos + j;
-    if (j < k && (p < P.list.length || P.list.length > k)) { var i = P.list[p % P.list.length]; P.imgs[j].src = P.srcs[i]; P.imgs[j].className = ''; shown.push(i); }
-    else P.imgs[j].className = 'off';
+  var k = pn(), shown = [], grid = P.mode === 'grid';
+  for (var j = 0; j < P.cells.length; j++) {
+    var p = P.pos + j, cl = P.cells[j];
+    if (j < k && (p < P.list.length || (!grid && P.list.length > k))) {
+      var i = P.list[p % P.list.length]; cl.firstChild.src = P.srcs[i]; cl.lastChild.textContent = '#' + i; cl.className = 'cell'; shown.push(i);
+    } else cl.className = 'cell off';
   }
-  $('scount').textContent = (shown.length > 1 ? 'Packets ' + shown.join(', ') : 'Packet ' + shown[0]) + ' / ' + (P.srcs.length - 1) +
+  if (grid) $('scount').textContent = 'Page ' + (Math.floor(P.pos / P.K) + 1) + ' / ' + ppages() + ' \u00b7 packets ' + shown[0] +
+    (shown.length > 1 ? (P.list.length < P.srcs.length ? ' \u2026 ' : '\u2013') + shown[shown.length - 1] : '') + ' / ' + (P.srcs.length - 1);
+  else $('scount').textContent = (shown.length > 1 ? 'Packets ' + shown.join(', ') : 'Packet ' + shown[0]) + ' / ' + (P.srcs.length - 1) +
     (P.list.length < P.srcs.length ? '  (' + (P.pos + 1) + '/' + P.list.length + ')' : '');
 }
-function pstep(d) { P.pos = (P.pos + d * pn() + P.list.length * pn()) % P.list.length; pshow(); }
+function pstep(d) {
+  if (P.mode === 'grid') { var n = ppages(); P.pos = ((Math.floor(P.pos / P.K) + d) % n + n) % n * P.K; }
+  else P.pos = (P.pos + d * pn() + P.list.length * pn()) % P.list.length;
+  pshow();
+}
+function pjump(end) { P.pos = end ? (P.mode === 'grid' ? (ppages() - 1) * P.K : Math.max(0, P.list.length - pn())) : 0; pshow(); }
+function pgo(num) {
+  if (P.mode === 'grid') P.pos = (Math.min(Math.max(num, 1), ppages()) - 1) * P.K;
+  else { var i = 0; while (i < P.list.length - 1 && P.list[i] < num) i++; P.pos = i; }
+  pshow();
+}
 function pschedule() {
   clearInterval(P.timer); P.timer = null;
   if (P.playing && $('show').classList.contains('on')) P.timer = setInterval(function () { pstep(1); }, Math.max(50, +$('sdelay').value || 800));
   $('splay').textContent = P.playing ? 'Pause' : 'Play';
 }
+function pmode(m) {
+  var g = m === 'grid'; P.mode = m; $('sview').value = m; $('stage').className = g ? 'grid' : '';
+  $('sperbox').classList.toggle('hide', g); $('ssizebox').classList.toggle('hide', !g); $('skeys').classList.toggle('hide', !g);
+  if (g) P.playing = false;
+  playout(); pshow(); pschedule();
+}
+function presize(d) {   // changes the minimum module size until the number per page changes
+  var o = P.K;
+  do { P.mod += d; playout(); } while (P.K === o && P.mod > 2 && P.mod < 40);
+  pshow();
+}
+function pbuf(s) { P.buf = s; $('sgoto').textContent = (P.mode === 'grid' ? 'Page ' : 'Packet ') + s + '_'; $('sgoto').style.display = s ? 'block' : 'none'; }
 function present() {
   var r = state.result;
   P.srcs = r.slidePngs.map(function (b) { return blobUrl(b, 'image/png'); });
+  P.mods = r.n + 2 * r.border;
   $('sper').value = String(r.per); $('sdelay').value = r.delay; $('sonly').value = '';
-  P.list = pall(); P.pos = 0; P.playing = true;
+  P.list = pall(); P.pos = 0; P.playing = true; pbuf('');
   $('show').classList.add('on');
-  playout(); pshow(); pschedule();
+  pmode(P.mode === 'grid' ? 'grid' : 'slide');
 }
 function pclose() {
   $('show').classList.remove('on'); clearInterval(P.timer); P.timer = null;
@@ -1022,22 +1078,38 @@ function pclose() {
 }
 $('sprev').onclick = function () { pstep(-1); };
 $('snext').onclick = function () { pstep(1); };
+$('ssmaller').onclick = function () { presize(-1); };
+$('sbigger').onclick = function () { presize(1); };
 $('splay').onclick = function () { P.playing = !P.playing; pschedule(); };
 $('sdelay').onchange = pschedule;
 $('sonly').onchange = function () { P.list = pparse($('sonly').value); P.pos = 0; playout(); pshow(); pschedule(); };
-$('sper').onchange = function () { P.pos = 0; playout(); pshow(); };
+$('sper').onchange = function () { P.pos = 0; playout(); pshow(); this.blur(); };
+$('sview').onchange = function () { pmode(this.value); this.blur(); };
 $('sclose').onclick = pclose;
 $('sfs').onclick = function () {
   var e = $('show');
   if (!document.fullscreenElement) { if (e.requestFullscreen) e.requestFullscreen(); } else document.exitFullscreen();
 };
-window.addEventListener('resize', function () { if ($('show').classList.contains('on')) playout(); });
+window.addEventListener('resize', function () { if ($('show').classList.contains('on')) { playout(); pshow(); } });
+// Keys work with the numeric keypad too, NumLock on (digits, + - * / . Enter) or off (arrows, PgUp/PgDn, Home/End, Ins, Del)
 document.addEventListener('keydown', function (e) {
-  if (!$('show').classList.contains('on') || e.target.tagName === 'INPUT') return;
-  if (e.key === ' ') { $('splay').click(); e.preventDefault(); }
-  else if (e.key === 'ArrowRight') pstep(1); else if (e.key === 'ArrowLeft') pstep(-1);
-  else if (e.key === 'f' || e.key === 'F') $('sfs').click();
-  else if (e.key === 'Escape' && !document.fullscreenElement) pclose();
+  if (!$('show').classList.contains('on') || e.target.tagName === 'INPUT' || e.ctrlKey || e.altKey || e.metaKey) return;
+  var k = e.key, h = true;
+  if (/^[0-9]$/.test(k)) { if (P.buf.length < 6) pbuf(P.buf + k); }
+  else if (k === 'Backspace' && P.buf) pbuf(P.buf.slice(0, -1));
+  else if (k === 'Escape' && P.buf) pbuf('');
+  else if (k === 'Enter') { if (P.buf) { var v = +P.buf; pbuf(''); pgo(v); } else pstep(1); }
+  else if (k === ' ' || k === 'Insert') $('splay').click();
+  else if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || k === '+') pstep(1);
+  else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || k === '-') pstep(-1);
+  else if (k === 'Home') pjump(0); else if (k === 'End') pjump(1);
+  else if (k === '*') { if (P.mode === 'grid') presize(1); }
+  else if (k === '/') { if (P.mode === 'grid') presize(-1); }
+  else if (k === '.' || k === ',' || k === 'Delete' || e.code === 'NumpadDecimal' || k === 'g' || k === 'G') pmode(P.mode === 'grid' ? 'slide' : 'grid');
+  else if (k === 'f' || k === 'F') $('sfs').click();
+  else if (k === 'Escape' && !document.fullscreenElement) pclose();
+  else h = false;
+  if (h) e.preventDefault();
 });
 
 // ------------------------------------------------------------------ wiring
