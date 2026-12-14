@@ -89,7 +89,7 @@ The manifest has `"container":"aes256-gcm"` and `name` = `archive-<name>.qrfe` (
 
 - `packet_0000.png`, `packet_0001.png`, …: one QR code per packet.
 - `<name>.gif`: animated GIF that loops over all packets (2 or 4 per frame, in a grid, with `-QrPerScreen`).
-- `<name>.html`: standalone slideshow, recommended for the transfer. You can show 1, 2 or 4 QR codes at a time ("Per screen"), set the delay, pause (Space), go forward or back (arrows), switch to full screen (F), and replay only some packets (e.g. `0,3,7-9`) to fill in the missing ones. With 2 or 4 per screen, each QR code is smaller: use `-ChunkSize 250` or so to keep them readable.
+- `<name>.html`: standalone slideshow, recommended for the transfer. You can show 1, 2 or 4 QR codes at a time ("Per screen"), set the delay, pause (Space), go forward or back (arrows), switch to full screen (F), and replay only some packets (e.g. `0,3,7-9`) to fill in the missing ones. With 2 or 4 per screen, each QR code is smaller: use `-ChunkSize 250` or so to keep them readable. A **Grid** view (`.` or G key) instead fills the screen with as many QR codes as stay readable (at least 4 screen pixels per module, adjustable with `*` `/`), page by page: `+` `-` or the arrows change page, a number then Enter goes to a page. Every key also works on the numeric keypad.
 - `packets.txt`: the exact text of each QR code, one per line. Handy for developing the reconstruction app without scanning.
 - `manifest.json`: the manifest in clear text.
 

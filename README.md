@@ -46,11 +46,21 @@ Open `<name>.html` in a browser on the source computer, preferably in full scree
 | Key / control | Effect |
 |---|---|
 | Space | Pause / play |
-| ← → | Previous / next QR code |
+| ← → (or ↑ ↓, Page Up / Down, `+` `-`) | Previous / next QR code, or page in the grid view |
+| Home / End | First / last QR code or page |
+| A number, then Enter | Go to that packet (slideshow) or that page (grid); Enter alone shows the next one |
+| `.` or G | Switch between the slideshow and the grid view |
+| `*` `/` | Grid view: larger / smaller QR codes (fewer / more per page) |
 | F | Full screen |
-| Delay | How long each QR code is shown |
-| Per screen | Show 1, 2 or 4 QR codes at a time (2 to 4 times faster) |
+| View | **Slideshow** (1, 2 or 4 QR codes that change automatically) or **Grid** (as many QR codes as fit the screen, page by page) |
+| Delay | How long each QR code (or page) is shown |
+| Per screen | Slideshow view: show 1, 2 or 4 QR codes at a time (2 to 4 times faster) |
+| QR size | Grid view: −/+ change how many QR codes fit on a page |
 | Packets | Replay only some QR codes, for example `3,7-9` |
+
+**Grid view**: fills the screen with as many QR codes as fit while staying readable (at least 4 screen pixels per QR module by default, adjustable with **QR size** or `*` `/`), each with its packet number underneath. It starts paused: film a page with the phone until all of its codes are received, then go to the next page (`+`, Enter or →). The reconstruction page reads several QR codes in the same camera frame, so a whole page is captured at once.
+
+Every key works with the numeric keypad, NumLock on (digits, `+` `-` `*` `/` `.` Enter) or off (arrows, Page Up / Down, Home / End, Ins = play / pause, Del = switch view).
 
 ### 3. On the destination device: rebuild the file
 
@@ -134,7 +144,7 @@ Instead of the PowerShell script, open `file-to-qr-codes.html` (from the reposit
 1. Drop the file on the page (or tap to choose it).
 2. Type the password twice.
 3. Pick the options (the same as the script's parameters, see the table below), then **Generate the QR codes**.
-4. **Present** shows the slideshow straight away, full screen, without saving anything. Or download what you need: the HTML slideshow, the GIF, the PNGs, `packets.txt`, `manifest.json`, everything as one `.zip`, or the encrypted archive itself.
+4. **Present** shows the slideshow straight away, full screen, without saving anything (same controls as the HTML slideshow, grid view included). Or download what you need: the HTML slideshow, the GIF, the PNGs, `packets.txt`, `manifest.json`, everything as one `.zip`, or the encrypted archive itself.
 
 | Page option | Script parameter |
 |---|---|
